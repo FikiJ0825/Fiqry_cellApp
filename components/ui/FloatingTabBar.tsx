@@ -1,14 +1,17 @@
 import type { BottomTabBarProps } from 'expo-router/js-tabs'
 import { ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Defs, LinearGradient, Mask, Path, Rect, Stop } from 'react-native-svg'
+import { Font } from '../../constants/theme'
 import { getaranPilih } from '../../lib/motion'
 import { buatPathCekungan, buatPathGaris } from '../../lib/notchPath'
+import { ms } from '../../lib/skala'
 import { Theme, useStyles, useTheme } from '../../lib/theme'
+import TourTarget from '../tour/TourTarget'
 
 const MARGIN_SAMPING = 14
-const TINGGI_BAR = 62
+const TINGGI_BAR = 68
 /** Ruang di atas bar tempat bubble menonjol */
 const RUANG_ATAS = 28
 const RADIUS_BAR = 28
@@ -273,19 +276,27 @@ export default function FloatingTabBar({ state, descriptors, emitter, navigateTo
             }
 
             return (
-              <Pressable
-                key={route.key}
-                onPress={onPress}
-                onLongPress={onLongPress}
-                accessibilityRole="tab"
-                accessibilityLabel={label}
-                accessibilityState={{ selected: fokus }}
-                style={styles.item}
-              >
-                <Animated.View style={{ opacity: opIkon[i] }}>
-                  {options.tabBarIcon?.({ focused: false, color: colors.navIcon, size: 24 }) as ReactNode}
-                </Animated.View>
-              </Pressable>
+              <TourTarget key={route.key} id={`tab.${route.name}`} tetap radius={20} style={styles.item}>
+                <Pressable
+                  onPress={onPress}
+                  onLongPress={onLongPress}
+                  accessibilityRole="tab"
+                  accessibilityLabel={label}
+                  accessibilityState={{ selected: fokus }}
+                  style={styles.tekan}
+                >
+                  <Animated.View style={{ opacity: opIkon[i] }}>
+                    {options.tabBarIcon?.({ focused: false, color: colors.navIcon, size: 24 }) as ReactNode}
+                  </Animated.View>
+                  <Text
+                    numberOfLines={1}
+                    allowFontScaling={false}
+                    style={[styles.label, fokus && styles.labelAktif]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              </TourTarget>
             )
           })}
         </View>
@@ -321,7 +332,10 @@ const buatStyles = (t: Theme) =>
       paddingTop: RUANG_ATAS,
     },
     // Memakai ruang tata letak nyata (bukan absolute di luar induk) supaya ketukan di Android selalu diterima
-    item: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    item: { flex: 1 },
+    tekan: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 9, gap: 2 },
+    label: { fontFamily: Font.semibold, fontSize: ms(10.5), color: t.colors.navIcon },
+    labelAktif: { color: '#FFFFFF' },
     bubble: {
       position: 'absolute',
       left: 0,

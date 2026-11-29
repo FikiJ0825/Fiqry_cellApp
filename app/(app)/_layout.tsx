@@ -15,6 +15,8 @@ export default function AppLayout() {
     headerTintColor: colors.textPrimary,
     headerTitleStyle: { fontFamily: Font.semibold },
     headerShadowVisible: false,
+    // Tanpa ini iOS menampilkan nama route group "(tabs)" di samping tombol back.
+    headerBackButtonDisplayMode: 'minimal' as const,
   }
 
   return (

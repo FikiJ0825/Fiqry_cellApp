@@ -5,7 +5,13 @@ import { useTheme } from '../../../lib/theme'
 export default function AdminLayout() {
   const { colors } = useTheme()
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        headerBackButtonDisplayMode: 'minimal',
+        contentStyle: { backgroundColor: colors.background },
+      }}
+    >
       <Stack.Screen
         name="agen-detail"
         options={{

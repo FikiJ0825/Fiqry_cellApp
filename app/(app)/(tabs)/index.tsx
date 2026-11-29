@@ -92,7 +92,7 @@ export default function BerandaScreen() {
   const [profil, setProfil] = useState<ProfilSaya | null>(null)
   const [ringkasan, setRingkasan] = useState<RingkasanHariIni>(RINGKASAN_KOSONG)
   const [carousel, setCarousel] = useState<BannerAktif[]>([])
-  const [popup, setPopup] = useState<BannerAktif | null>(null)
+  const [popup, setPopup] = useState<BannerAktif[]>([])
   const [kategoriAktif, setKategoriAktif] = useState<string[] | null>(null)
   const [terakhir, setTerakhir] = useState<TransaksiTerakhir[]>([])
   const [namaProduk, setNamaProduk] = useState<Record<string, string>>({})
@@ -146,7 +146,7 @@ export default function BerandaScreen() {
       ])
       setPerluOnboarding(!onboardingSelesai)
       setCarousel(banners ? banners.filter((b) => b.tampilan !== 'popup') : [])
-      setPopup(banners ? (banners.find((b) => b.tampilan === 'popup') ?? null) : null)
+      setPopup(banners ? banners.filter((b) => b.tampilan === 'popup') : [])
       setKategoriAktif(kategori)
       if (transaksi) {
         setTerakhir(transaksi.baris)
@@ -211,14 +211,20 @@ export default function BerandaScreen() {
   useEffect(() => {
     if (!tourSiap || !profilId) return
     if (mulaiTertunda) {
-      selesaikanTertunda()
-      const timer = setTimeout(() => mulai(TUR_BERANDA, profilId), 500)
+      // Flag dibersihkan di dalam timer: bila dibersihkan lebih awal, efek berjalan ulang dan membatalkan timer ini
+      const timer = setTimeout(() => {
+        selesaikanTertunda()
+        mulai(TUR_BERANDA, profilId)
+      }, 500)
       return () => clearTimeout(timer)
     }
     if (tourDicoba.current) return
-    tourDicoba.current = true
-    // Beri waktu pop-up promo (ukuran gambar dimuat dulu) dan animasi layar selesai
-    const timer = setTimeout(() => void mulaiOtomatis(TUR_BERANDA, profilId), 1500)
+    // Beri waktu pop-up memutuskan tampil dan animasi layar selesai. Ditandai di dalam timer: bila pop-up muncul
+    // sebelum timer habis, efek dibatalkan dan boleh dicoba lagi setelah pop-up tertutup.
+    const timer = setTimeout(() => {
+      tourDicoba.current = true
+      void mulaiOtomatis(TUR_BERANDA, profilId)
+    }, 1500)
     return () => clearTimeout(timer)
   }, [tourSiap, profilId, mulaiTertunda, selesaikanTertunda, mulai, mulaiOtomatis])
 
@@ -378,7 +384,7 @@ export default function BerandaScreen() {
         </PressScale>
         </TourTarget>
 
-        <View>
+        <TourTarget id="beranda.transaksi" radius={Radius.lg}>
           <SectionHeader judul="Transaksi Hari Ini" />
           <View style={styles.statBaris}>
             <StatTile label="Total" nilai={ringkasan.total} warna="sky" />
@@ -395,7 +401,7 @@ export default function BerandaScreen() {
               </View>
             </Card>
           ) : null}
-        </View>
+        </TourTarget>
 
         <View>
           <SectionHeader
@@ -433,7 +439,14 @@ export default function BerandaScreen() {
         </View>
       </Animated.View>
 
-      <PromoPopup banner={perluOnboarding ? null : popup} onPressBanner={onPressBanner} onTampilBerubah={setPopupTampil} />
+      <PromoPopup
+        userId={profilId}
+        banners={popup}
+        siap={!loading && !!profilId && !perluOnboarding && fokus}
+        onPressBanner={onPressBanner}
+        onTopUp={() => router.push('/(app)/topup')}
+        onTampilBerubah={setPopupTampil}
+      />
     </ScrollView>
     </Screen>
   )

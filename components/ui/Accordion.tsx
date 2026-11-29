@@ -62,7 +62,7 @@ export default function Accordion({ judul, ikon, warna = 'rose', terbukaAwal = f
       >
         {ikon ? <IconTile ikon={ikon} warna={warna} size={36} /> : null}
         <Text style={styles.judul}>{judul}</Text>
-        <Animated.View style={gayaChevron}>
+        <Animated.View style={[styles.chevron, gayaChevron]}>
           <Ionicons name="chevron-down" size={18} color={colors.grey} />
         </Animated.View>
       </PressScale>
@@ -70,7 +70,8 @@ export default function Accordion({ judul, ikon, warna = 'rose', terbukaAwal = f
         <View
           style={styles.isi}
           onLayout={(e) => {
-            tinggiIsi.value = e.nativeEvent.layout.height
+            const tinggi = e.nativeEvent.layout.height
+            if (tinggiIsi.value !== tinggi) tinggiIsi.value = tinggi
           }}
         >
           {children}
@@ -83,7 +84,9 @@ export default function Accordion({ judul, ikon, warna = 'rose', terbukaAwal = f
 const buatStyles = (t: Theme) =>
   StyleSheet.create({
     kepala: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, padding: Spacing.lg },
-    judul: { flex: 1, fontSize: FontSize.md, fontFamily: Font.semibold, color: t.colors.textPrimary },
+    judul: { flex: 1, flexShrink: 1, minWidth: 0, fontSize: FontSize.md, fontFamily: Font.semibold, color: t.colors.textPrimary },
+    chevron: { flexShrink: 0 },
     wadahIsi: { overflow: 'hidden' },
-    isi: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.lg, gap: Spacing.md },
+    // Absolut: ukurannya tidak ikut wrapper yang tingginya 0 saat tertutup, jadi onLayout selalu terpanggil
+    isi: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: Spacing.lg, paddingBottom: Spacing.lg, gap: Spacing.md },
   })

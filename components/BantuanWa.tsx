@@ -14,7 +14,7 @@ import { useTour } from '../lib/tour/useTour'
 
 const WARNA_WA = '#25D366'
 /** Perkiraan tinggi tab bar (FloatingTabBar) ditambah jarak, agar tombol melayang di atasnya */
-const JARAK_DARI_BAWAH = 112
+const JARAK_DARI_BAWAH = 118
 /** Layar yang punya tombol aksi sendiri di bagian bawah atau tidak perlu bantuan melayang */
 const SEGMEN_SEMBUNYI = ['onboarding', 'pin', 'beli', 'topup']
 
