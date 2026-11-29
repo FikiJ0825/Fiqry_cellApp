@@ -1,10 +1,12 @@
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native'
+import OperatorTabs from '../../../components/OperatorTabs'
 import ProdukBaris from '../../../components/ProdukBaris'
 import EmptyState from '../../../components/ui/EmptyState'
 import Input from '../../../components/ui/Input'
 import Skeleton from '../../../components/ui/Skeleton'
+import { kelompokkanPerOperator, OPERATOR_LAINNYA } from '../../../constants/operator'
 import { getKategoriLabel } from '../../../constants/produk'
 import { Radius, Spacing } from '../../../constants/theme'
 import { ambilProfilSaya, hargaUntukTier } from '../../../lib/profil'
@@ -26,6 +28,7 @@ export default function ProdukPerKategoriScreen() {
   const [produk, setProduk] = useState<ProdukRow[]>([])
   const [tier, setTier] = useState<string | null>(null)
   const [cari, setCari] = useState('')
+  const [operatorTerpilih, setOperatorTerpilih] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
@@ -67,11 +70,18 @@ export default function ProdukPerKategoriScreen() {
     }, [muat]),
   )
 
+  const kelompok = useMemo(() => kelompokkanPerOperator(produk, kategori), [produk, kategori])
+  // Tab operator hanya berguna bila ada lebih dari satu kelompok, atau satu kelompok yang dikenali (mis. hanya DANA)
+  const adaTab = kelompok.length > 1 || (kelompok.length === 1 && kelompok[0].operator.id !== OPERATOR_LAINNYA.id)
+  const kelompokAktif = kelompok.find((k) => k.operator.id === operatorTerpilih) ?? kelompok[0]
+  const tab = useMemo(() => kelompok.map((k) => ({ operator: k.operator, jumlah: k.item.length })), [kelompok])
+
+  // Saat mencari, cari di seluruh kategori (semua operator) agar hasil tidak tersembunyi di tab lain
   const kataCari = cari.trim().toLowerCase()
-  const tampil = useMemo(
-    () => (kataCari ? produk.filter((p) => `${p.nama} ${p.kode_produk}`.toLowerCase().includes(kataCari)) : produk),
-    [produk, kataCari],
-  )
+  const tampil = useMemo(() => {
+    if (kataCari) return produk.filter((p) => `${p.nama} ${p.kode_produk}`.toLowerCase().includes(kataCari))
+    return kelompokAktif?.item ?? []
+  }, [produk, kataCari, kelompokAktif])
 
   return (
     <View style={styles.container}>
@@ -94,14 +104,19 @@ export default function ProdukPerKategoriScreen() {
           }
           ListHeaderComponent={
             produk.length > 0 ? (
-              <Input
-                ikon="search-outline"
-                value={cari}
-                onChangeText={setCari}
-                placeholder="Cari di kategori ini"
-                autoCorrect={false}
-                accessibilityLabel="Cari produk di kategori ini"
-              />
+              <View style={styles.header}>
+                <Input
+                  ikon="search-outline"
+                  value={cari}
+                  onChangeText={setCari}
+                  placeholder="Cari di kategori ini"
+                  autoCorrect={false}
+                  accessibilityLabel="Cari produk di kategori ini"
+                />
+                {adaTab && !kataCari && kelompokAktif ? (
+                  <OperatorTabs tab={tab} terpilih={kelompokAktif.operator.id} onPilih={setOperatorTerpilih} />
+                ) : null}
+              </View>
             ) : undefined
           }
           ListEmptyComponent={
@@ -139,4 +154,5 @@ export default function ProdukPerKategoriScreen() {
 const buatStyles = (t: Theme) => StyleSheet.create({
   container: { flex: 1, backgroundColor: t.colors.background },
   list: { padding: Spacing.xl, gap: Spacing.md, paddingBottom: 40 },
+  header: { gap: Spacing.md },
 })

@@ -48,7 +48,8 @@
           "imageWidth": 240,
           "backgroundColor": "#1D1015"
         }
-      ]
+      ],
+      "expo-image"
     ],
     "extra": {
       "router": {},

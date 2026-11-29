@@ -2,7 +2,9 @@ import { Ionicons } from '@expo/vector-icons'
 import { StyleSheet, Text, View } from 'react-native'
 import Card from './ui/Card'
 import IconTile from './ui/IconTile'
+import LogoOperator from './ui/LogoOperator'
 import PressScale from './ui/PressScale'
+import { cariOperator } from '../constants/operator'
 import { getKategoriLabel, KategoriProduk, TAMPILAN_KATEGORI } from '../constants/produk'
 import { FontSize, Spacing, Font } from '../constants/theme'
 import { formatRupiah } from '../lib/format'
@@ -22,11 +24,16 @@ export default function ProdukBaris({ nama, kode, harga, kategori, tampilKategor
   const styles = useStyles(buatStyles)
   const { colors } = useTheme()
   const tampilan = kategori ? TAMPILAN_KATEGORI[kategori as KategoriProduk] : undefined
+  const operator = cariOperator(kategori, nama)
 
   return (
     <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel={`${nama}, ${formatRupiah(harga)}`}>
       <Card style={styles.baris}>
-        <IconTile ikon={tampilan?.ikon ?? 'cube-outline'} warna={tampilan?.warna ?? 'rose'} size={44} />
+        {operator ? (
+          <LogoOperator operator={operator} size={44} />
+        ) : (
+          <IconTile ikon={tampilan?.ikon ?? 'cube-outline'} warna={tampilan?.warna ?? 'rose'} size={44} />
+        )}
         <View style={styles.teks}>
           <Text style={styles.nama} numberOfLines={2}>
             {nama}
