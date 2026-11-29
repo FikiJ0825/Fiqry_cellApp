@@ -3,8 +3,11 @@ import {
   CATATAN,
   formatKeDariPesan,
   type HasilBalasan,
+  hitungTotalTagihan,
+  type HasilCekTagihan,
   MAKS_FORMAT_KE,
   parseBalasan,
+  parseBalasanCek,
   susunPesanRequest,
   susunPesanTersimpan,
 } from "../_shared/balasan.ts";
@@ -15,7 +18,12 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-type Klien = ReturnType<typeof createClient>;
+// Tipe klien diambil dari createClient yang sama dengan handler (tanpa generik skema), supaya rpc/update/select
+// tidak berubah menjadi `never` seperti pada ReturnType<typeof createClient> yang polos.
+function buatKlien() {
+  return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+}
+type Klien = ReturnType<typeof buatKlien>;
 
 interface TransaksiBerjalan {
   id: string;
@@ -181,6 +189,112 @@ async function tanganiDuplikat(supabase: Klien, hasil: HasilBalasan): Promise<Re
 }
 
 // =====================
+// TAGIHAN (PASCABAYAR)
+// =====================
+
+// Cek yang menunggu lebih lama dari ini dianggap sudah ditinggalkan layar agen (cek-tagihan juga menutupnya)
+const BATAS_UMUR_CEK_DETIK = 300;
+const MASA_BERLAKU_CEK_MENIT = 10;
+
+function sejakBatasCek(): string {
+  return new Date(Date.now() - BATAS_UMUR_CEK_DETIK * 1000).toISOString();
+}
+
+// Balasan sukses "Cek.": isi baris cek_tagihan milik agen yang menunggu dengan ID pelanggan yang sama.
+// Total bayar dihitung di sini dengan tier agen; create-transaction menghitung ulang saat bayar.
+async function tanganiCekBerhasil(supabase: Klien, cek: HasilCekTagihan): Promise<Response> {
+  const { data: baris, error } = await supabase
+    .from("cek_tagihan")
+    .select("id, agen_id")
+    .eq("status", "menunggu")
+    .eq("id_pelanggan", cek.id_pelanggan)
+    .gte("dibuat_pada", sejakBatasCek())
+    .order("dibuat_pada", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error || !baris) return balas({ pesan: "Tidak ada cek tagihan menunggu yang cocok" });
+
+  const { data: profil } = await supabase.from("profiles").select("tier").eq("id", baris.agen_id).maybeSingle();
+  const tier = profil?.tier ?? null;
+  const total = hitungTotalTagihan(cek.nominal_tagihan, cek.admin_provider, tier);
+
+  const { data: diupdate, error: updateError } = await supabase
+    .from("cek_tagihan")
+    .update({
+      status: "berhasil",
+      nominal_tagihan: cek.nominal_tagihan,
+      admin_provider: cek.admin_provider,
+      admin_adepulsa: total - cek.nominal_tagihan - cek.admin_provider,
+      total,
+      detail: cek.detail,
+      kedaluwarsa_at: new Date(Date.now() + MASA_BERLAKU_CEK_MENIT * 60_000).toISOString(),
+    })
+    .eq("id", baris.id)
+    .eq("status", "menunggu")
+    .select("id");
+  if (updateError) {
+    console.error("Gagal menyimpan hasil cek tagihan:", updateError.message);
+    return balas({ error: "Gagal menyimpan hasil cek tagihan" }, 500);
+  }
+  if (!diupdate || diupdate.length === 0) return balas({ pesan: "Cek tagihan sudah ditangani balasan lain" });
+  return balas({ pesan: `Cek tagihan ${baris.id} berhasil` });
+}
+
+// Balasan gagal singkat produk tagihan (ID pelanggan salah / sudah lunas). Bisa jawaban atas cek maupun atas
+// bayar, jadi cari keduanya (dibatasi ke produk tagihan agar tidak menutup transaksi prabayar) dan ambil
+// yang lebih dulu diminta; ID pelanggan di teks, bila ada, mempersempit pencarian.
+async function tanganiGagalTagihan(supabase: Klien, hasil: HasilBalasan): Promise<Response> {
+  let qCek = supabase
+    .from("cek_tagihan")
+    .select("id, dibuat_pada")
+    .eq("status", "menunggu")
+    .gte("dibuat_pada", sejakBatasCek())
+    .order("dibuat_pada", { ascending: true })
+    .limit(1);
+  if (hasil.nomor_tujuan) qCek = qCek.eq("id_pelanggan", hasil.nomor_tujuan);
+  const { data: cek } = await qCek.maybeSingle();
+
+  const { data: produkTagihan } = await supabase.from("produk").select("kode_produk").eq("tipe", "tagihan");
+  const kodeTagihan = (produkTagihan ?? []).map((p: { kode_produk: string }) => p.kode_produk);
+
+  let transaksi: (TransaksiBerjalan & { dibuat_pada: string }) | null = null;
+  if (kodeTagihan.length > 0) {
+    let qTrx = supabase
+      .from("transaksi")
+      .select("id, agen_id, kode_produk, nomor_tujuan, saldo_sebelum, saldo_sesudah, status, dibuat_pada")
+      .in("status", ["pending", "diproses"])
+      .in("kode_produk", kodeTagihan)
+      .order("dibuat_pada", { ascending: true })
+      .limit(1);
+    if (hasil.nomor_tujuan) qTrx = qTrx.eq("nomor_tujuan", hasil.nomor_tujuan);
+    const { data } = await qTrx.maybeSingle();
+    transaksi = data as (TransaksiBerjalan & { dibuat_pada: string }) | null;
+  }
+
+  if (!cek && !transaksi) return balas({ pesan: "Tidak ada cek atau transaksi tagihan yang cocok" });
+
+  const pilihTransaksi = transaksi && (!cek || transaksi.dibuat_pada <= cek.dibuat_pada);
+  if (pilihTransaksi && transaksi) {
+    const ditutup = await gagalkanTransaksi(supabase, transaksi, {
+      catatan: hasil.catatan ?? CATATAN.gagalUmum,
+      refund: true,
+    });
+    return balas({ pesan: ditutup ? `Transaksi tagihan ${transaksi.id} digagalkan` : "Transaksi sudah ditangani" });
+  }
+
+  const { error } = await supabase
+    .from("cek_tagihan")
+    .update({ status: "gagal", catatan: hasil.catatan ?? null })
+    .eq("id", cek!.id)
+    .eq("status", "menunggu");
+  if (error) {
+    console.error("Gagal menutup cek tagihan:", error.message);
+    return balas({ error: "Gagal menutup cek tagihan" }, 500);
+  }
+  return balas({ pesan: `Cek tagihan ${cek!.id} gagal` });
+}
+
+// =====================
 // MAIN HANDLER
 // =====================
 Deno.serve(async (req) => {
@@ -204,10 +318,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-    );
+    const supabase = buatKlien();
 
     const body = await req.json();
     const { nomor, pesan } = body;
@@ -227,11 +338,19 @@ Deno.serve(async (req) => {
       console.error("Gagal menulis wa_log:", logError.message);
     }
 
+    // 1B. BALASAN SUKSES "Cek." TAGIHAN (bentuk `IDPEL/…/Rp…/Adm…`), bukan transaksi
+    const cek = parseBalasanCek(pesan);
+    if (cek) return await tanganiCekBerhasil(supabase, cek);
+
     // 2. PARSE BALASAN
     const hasil = parseBalasan(pesan);
 
     if (hasil.tipe === "tidak_dikenal") {
       return balas({ pesan: "Balasan tidak dikenal, diabaikan" });
+    }
+
+    if (hasil.tagihan) {
+      return await tanganiGagalTagihan(supabase, hasil);
     }
 
     if (hasil.tipe === "duplikat") {

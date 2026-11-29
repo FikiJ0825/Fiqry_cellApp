@@ -59,10 +59,20 @@ const RINGKASAN_KOSONG: RingkasanHariIni = { total: 0, berhasil: 0, diproses: 0,
 // Grid menu 4 kolom x 2 baris; kalau kategori lebih banyak, slot terakhir menjadi "Lainnya"
 const SLOT_MENU = 8
 
-async function ambilKategoriAktif(): Promise<string[]> {
-  const { data, error } = await supabase.from('produk').select('kategori').eq('aktif', true)
+// Produk tagihan (pascabayar) punya layar sendiri, jadi tidak ikut daftar kategori prabayar
+async function ambilKategoriAktif(): Promise<{ kategori: string[]; adaTagihan: boolean }> {
+  const { data, error } = await supabase.from('produk').select('kategori, tipe').eq('aktif', true)
   if (error) throw new Error(error.message)
-  return [...new Set((data ?? []).map((row) => row.kategori as string | null).filter((k): k is string => !!k))]
+  const baris = data ?? []
+  const kategori = [
+    ...new Set(
+      baris
+        .filter((row) => row.tipe !== 'tagihan')
+        .map((row) => row.kategori as string | null)
+        .filter((k): k is string => !!k),
+    ),
+  ]
+  return { kategori, adaTagihan: baris.some((row) => row.tipe === 'tagihan') }
 }
 
 async function ambilTransaksiTerakhir(agenId: string) {
@@ -94,6 +104,7 @@ export default function BerandaScreen() {
   const [carousel, setCarousel] = useState<BannerAktif[]>([])
   const [popup, setPopup] = useState<BannerAktif[]>([])
   const [kategoriAktif, setKategoriAktif] = useState<string[] | null>(null)
+  const [adaTagihan, setAdaTagihan] = useState(false)
   const [terakhir, setTerakhir] = useState<TransaksiTerakhir[]>([])
   const [namaProduk, setNamaProduk] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
@@ -147,7 +158,8 @@ export default function BerandaScreen() {
       setPerluOnboarding(!onboardingSelesai)
       setCarousel(banners ? banners.filter((b) => b.tampilan !== 'popup') : [])
       setPopup(banners ? banners.filter((b) => b.tampilan === 'popup') : [])
-      setKategoriAktif(kategori)
+      setKategoriAktif(kategori ? kategori.kategori : null)
+      setAdaTagihan(kategori ? kategori.adaTagihan : false)
       if (transaksi) {
         setTerakhir(transaksi.baris)
         setNamaProduk(transaksi.nama)
@@ -258,8 +270,12 @@ export default function BerandaScreen() {
   const kategoriTersedia = kategoriAktif
     ? KATEGORI_PRODUK.filter((k) => kategoriAktif.includes(k.value))
     : KATEGORI_PRODUK
-  const perluLainnya = kategoriTersedia.length > SLOT_MENU
-  const menuKategori = perluLainnya ? kategoriTersedia.slice(0, SLOT_MENU - 1) : kategoriTersedia
+  // Menu Tagihan menempati satu slot di grid bila ada produk tagihan aktif
+  const slotTagihan = adaTagihan ? 1 : 0
+  const perluLainnya = kategoriTersedia.length + slotTagihan > SLOT_MENU
+  const menuKategori = perluLainnya
+    ? kategoriTersedia.slice(0, SLOT_MENU - 1 - slotTagihan)
+    : kategoriTersedia
 
   return (
     <Screen>
@@ -336,7 +352,7 @@ export default function BerandaScreen() {
           <SectionHeader judul="Beli Produk" />
           <TourTarget id="beranda.produk" radius={Radius.lg}>
           <Card>
-            {kategoriTersedia.length === 0 ? (
+            {kategoriTersedia.length === 0 && !adaTagihan ? (
               <Text style={styles.kosongText}>Belum ada produk yang tersedia.</Text>
             ) : (
               <View style={styles.menuGrid}>
@@ -351,6 +367,14 @@ export default function BerandaScreen() {
                     }
                   />
                 ))}
+                {adaTagihan ? (
+                  <MenuItem
+                    label="Tagihan"
+                    ikon="receipt-outline"
+                    warna="peach"
+                    onPress={() => router.push('/(app)/tagihan')}
+                  />
+                ) : null}
                 {perluLainnya ? (
                   <MenuItem
                     label="Lainnya"

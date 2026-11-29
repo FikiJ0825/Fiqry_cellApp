@@ -11,6 +11,8 @@ export interface HasilBalasan {
   sn?: string;
   /** Teks aman untuk agen. JANGAN isi dengan teks mentah: balasan JW memuat saldo & harga modal master. */
   catatan?: string;
+  /** Alasan gagal khusus produk tagihan (pascabayar); dipakai webhook untuk memilih cek atau transaksi */
+  tagihan?: "id_salah" | "sudah_bayar";
 }
 
 /** Batas urutan format transaksi ganda (KODE.N.TUJUAN.PIN); lewat ini transaksi digagalkan */
@@ -25,6 +27,13 @@ export const CATATAN = {
   gangguan: "Produk sedang mengalami gangguan. Silakan coba beberapa saat lagi.",
   gagalUmum: "Transaksi gagal diproses.",
   gandaTerlaluBanyak: "Transaksi ke nomor yang sama sudah terlalu sering hari ini. Silakan coba lagi besok.",
+} as const;
+
+/** Kalimat untuk agen pada produk tagihan; sengaja bukan salinan balasan WA Center */
+export const CATATAN_TAGIHAN = {
+  idSalah: "ID pelanggan tidak ditemukan. Periksa lagi nomornya ya kak.",
+  sudahBayar: "Tagihan periode ini sudah lunas, tidak ada yang perlu dibayar.",
+  cekGagal: "Cek tagihan belum berhasil, coba lagi sebentar lagi.",
 } as const;
 
 const BATAS_CATATAN = 200;
@@ -72,8 +81,20 @@ const POLA_PIN_SALAH = /kode PIN Anda salah/i;
 const POLA_BELUM_TERDAFTAR = /No HP Anda belum terdaftar|Transaksi tidak dapat diproses/i;
 const POLA_LUAR_AREA = /pembelian (\w+)\.([A-Za-z0-9]+) gagal diproses, No ponsel diluar area/i;
 const POLA_DIPROSES = /Pembelian (\w+)\.([A-Za-z0-9]+) Transaksi sdng dlm proses/i;
+// Balasan bayar tagihan sukses: "REF:2FMS…/328420758814/LA-PINA/R1/…/Rp123715/Adm4500 SUKSES"
+const POLA_REF_SUKSES = /^REF:\s*([A-Za-z0-9]+)\/([A-Za-z0-9]+)\/.*\b(SUKSES|SUCCESS|BERHASIL)\s*$/is;
+// Balasan gagal singkat produk tagihan; teks aslinya belum dikunci, jadi dikenali lewat kata kunci longgar
+const POLA_TAGIHAN_SUDAH_BAYAR = /sudah\s*(di)?\s*(terbayar|bayar|lunas)|tagihan.{0,20}(lunas|terbayar)/i;
+const POLA_ID_PELANGGAN_SALAH =
+  /(?=.*\b(id|nomor|no|pelanggan)\b).*(salah|tidak\s+(ditemukan|valid|terdaftar)|invalid)/is;
+const POLA_ANGKA_ID = /\b(\d{6,20})\b/;
 
 export function parseBalasan(teks: string): HasilBalasan {
+  const ref = teks.match(POLA_REF_SUKSES);
+  if (ref) {
+    return { tipe: "berhasil", nomor_tujuan: ref[2], sn: ref[1], catatan: CATATAN.berhasil };
+  }
+
   const status = teks.match(POLA_STATUS);
   if (status) {
     const kode_produk = status[1];
@@ -125,7 +146,77 @@ export function parseBalasan(teks: string): HasilBalasan {
     return { tipe: "diproses", kode_produk: diproses[1], nomor_tujuan: diproses[2], catatan: CATATAN.diproses };
   }
 
+  // Ditaruh paling akhir supaya kalimat umum ("salah", "terdaftar") tidak mengalahkan pola lain di atas
+  const nomorId = teks.match(POLA_ANGKA_ID)?.[1];
+  if (POLA_TAGIHAN_SUDAH_BAYAR.test(teks)) {
+    return { tipe: "gagal", nomor_tujuan: nomorId, catatan: CATATAN_TAGIHAN.sudahBayar, tagihan: "sudah_bayar" };
+  }
+  if (POLA_ID_PELANGGAN_SALAH.test(teks)) {
+    return { tipe: "gagal", nomor_tujuan: nomorId, catatan: CATATAN_TAGIHAN.idSalah, tagihan: "id_salah" };
+  }
+
   return { tipe: "tidak_dikenal" };
+}
+
+// =====================
+// TAGIHAN (PASCABAYAR): CEK TAGIHAN & TOTAL BAYAR
+// =====================
+
+/** Admin AdePulsa per tagihan (tidak ditampilkan terpisah ke agen) */
+export const ADMIN_ADEPULSA = { biasa: 400, master: 300 } as const;
+
+/** Total bayar = tagihan + admin penyedia (mis. PLN) + admin AdePulsa menurut tier agen */
+export function hitungTotalTagihan(
+  nominalTagihan: number,
+  adminProvider: number,
+  tier: string | null | undefined,
+): number {
+  const adminAdePulsa = tier === "master" ? ADMIN_ADEPULSA.master : ADMIN_ADEPULSA.biasa;
+  return nominalTagihan + adminProvider + adminAdePulsa;
+}
+
+export interface HasilCekTagihan {
+  id_pelanggan: string;
+  nominal_tagihan: number;
+  admin_provider: number;
+  /** Segmen lain dari balasan (nama, tarif/daya, periode, dst.) sesuai urutan aslinya */
+  detail: string[];
+}
+
+function angkaRupiah(teks: string): number {
+  return Number(teks.replace(/[^\d]/g, ""));
+}
+
+/**
+ * Balasan sukses "Cek.": `IDPEL/NAMA/TARIF/DAYA/PERIODE/Rp123715/Adm4500`. ID pelanggan = segmen pertama;
+ * Rp dan Adm dicari per segmen (urutan segmen lain bisa beda antar jenis tagihan). Null bila bukan balasan cek
+ * (termasuk balasan bayar "REF:… SUKSES" yang bentuknya mirip).
+ */
+export function parseBalasanCek(teks: string): HasilCekTagihan | null {
+  const bersih = teks.trim();
+  if (!bersih || /^REF:/i.test(bersih) || /\b(SUKSES|SUCCESS|BERHASIL|GAGAL)\s*$/i.test(bersih)) return null;
+
+  const segmen = bersih.split("/").map((s) => s.trim()).filter(Boolean);
+  if (segmen.length < 2 || !/^[A-Za-z0-9]{4,30}$/.test(segmen[0])) return null;
+
+  let nominal: number | null = null;
+  let admin = 0;
+  const detail: string[] = [];
+  for (const seg of segmen.slice(1)) {
+    const rp = seg.match(/^Rp\.?\s*([\d.,]+)$/i);
+    const adm = seg.match(/^Adm\.?\s*([\d.,]+)$/i);
+    if (rp) nominal = angkaRupiah(rp[1]);
+    else if (adm) admin = angkaRupiah(adm[1]);
+    else detail.push(seg);
+  }
+  if (nominal === null || !Number.isFinite(nominal) || nominal <= 0) return null;
+
+  return { id_pelanggan: segmen[0], nominal_tagihan: nominal, admin_provider: admin, detail };
+}
+
+/** Pesan request cek tagihan: `Cek.KODE.IDPEL.PIN` */
+export function susunPesanCek(kode: string, idPelanggan: string, pin: string): string {
+  return `Cek.${kode}.${idPelanggan}.${pin}`;
 }
 
 // =====================

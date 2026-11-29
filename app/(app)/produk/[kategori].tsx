@@ -46,6 +46,7 @@ export default function ProdukPerKategoriScreen() {
             .from('produk')
             .select('kode_produk, nama, harga_jual_biasa, harga_jual_master')
             .eq('aktif', true)
+            .eq('tipe', 'prabayar')
             .eq('kategori', kategori)
             .order('nama', { ascending: true }),
         ])

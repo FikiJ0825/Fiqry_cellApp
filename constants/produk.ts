@@ -14,6 +14,8 @@ export const KATEGORI_PRODUK = [
   { value: 'bpjs', label: 'BPJS' },
   { value: 'pdam', label: 'PDAM' },
   { value: 'tv_kabel', label: 'TV Kabel' },
+  { value: 'cicilan', label: 'Cicilan' },
+  { value: 'gas', label: 'Gas' },
 ] as const
 
 export type KategoriProduk = (typeof KATEGORI_PRODUK)[number]['value']
@@ -31,6 +33,8 @@ export const TAMPILAN_KATEGORI: Record<KategoriProduk, { ikon: IoniconName | Nam
   bpjs: { ikon: 'bpjs', warna: 'mint' },
   pdam: { ikon: 'pdam', warna: 'sky' },
   tv_kabel: { ikon: 'tv_kabel', warna: 'lilac' },
+  cicilan: { ikon: 'card-outline', warna: 'butter' },
+  gas: { ikon: 'flame-outline', warna: 'peach' },
 }
 
 export function getKategoriLabel(value: string | null | undefined): string {

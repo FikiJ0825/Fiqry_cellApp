@@ -1,0 +1,49 @@
+{
+  "version": "5",
+  "redirects": {
+    "https://esm.sh/@supabase/supabase-js@2": "https://esm.sh/@supabase/supabase-js@2.119.2"
+  },
+  "remote": {
+    "https://esm.sh/@supabase/supabase-js@2.119.2": "e7729dec88af13b1d17953717407c06705450383f619c26efa6d542b8f73f8c3"
+  },
+  "workspace": {
+    "packageJson": {
+      "dependencies": [
+        "npm:@expo-google-fonts/poppins@~0.4.1",
+        "npm:@expo/metro-runtime@~58.0.17",
+        "npm:@expo/vector-icons@^15.0.2",
+        "npm:@react-native-async-storage/async-storage@2.2.0",
+        "npm:@react-native-community/datetimepicker@9.2.1",
+        "npm:@supabase/supabase-js@^2.108.2",
+        "npm:@types/react@19.3",
+        "npm:deno@^2.9.6",
+        "npm:expo-clipboard@~58.0.4",
+        "npm:expo-constants@~58.0.13",
+        "npm:expo-dev-client@~58.0.15",
+        "npm:expo-font@~58.0.10",
+        "npm:expo-haptics@~58.0.8",
+        "npm:expo-image-picker@~58.0.10",
+        "npm:expo-image@~58.0.19",
+        "npm:expo-linear-gradient@~58.0.3",
+        "npm:expo-linking@~58.0.14",
+        "npm:expo-router@~58.0.26",
+        "npm:expo-splash-screen@~58.0.12",
+        "npm:expo-status-bar@~58.0.4",
+        "npm:expo-updates@~58.0.18",
+        "npm:expo@^58.0.19",
+        "npm:react-dom@19.3.0",
+        "npm:react-native-qrcode-svg@^6.3.52",
+        "npm:react-native-reanimated@4.7.1",
+        "npm:react-native-safe-area-context@~5.10.1",
+        "npm:react-native-screens@4.30",
+        "npm:react-native-svg@15.16.0",
+        "npm:react-native-url-polyfill@3",
+        "npm:react-native-web@~0.21.4",
+        "npm:react-native-worklets@0.13.0",
+        "npm:react-native@0.88.0",
+        "npm:react@19.3.0",
+        "npm:typescript@~6.0.3"
+      ]
+    }
+  }
+}

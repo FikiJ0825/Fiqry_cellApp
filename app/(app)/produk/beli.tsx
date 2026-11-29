@@ -79,6 +79,7 @@ export default function BeliScreen() {
           .select('kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master')
           .eq('kode_produk', kode)
           .eq('aktif', true)
+          .eq('tipe', 'prabayar')
           .maybeSingle(),
         supabase.rpc('punya_pin'),
       ])

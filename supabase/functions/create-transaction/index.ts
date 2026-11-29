@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { susunPesanRequest, susunPesanTersimpan } from "../_shared/balasan.ts";
+import { hitungTotalTagihan, susunPesanRequest, susunPesanTersimpan } from "../_shared/balasan.ts";
 import { periksaPin } from "../_shared/pin.ts";
 import { kirimKeWaCenter } from "../_shared/wa-center.ts";
 
@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
     // 3. VALIDASI PRODUK
     const { data: produk, error: produkError } = await supabase
       .from("produk")
-      .select("kode_produk, nama, harga_jual_biasa, harga_jual_master")
+      .select("kode_produk, nama, tipe, harga_jual_biasa, harga_jual_master")
       .eq("kode_produk", kode_produk)
       .eq("aktif", true)
       .single();
@@ -98,9 +98,54 @@ Deno.serve(async (req) => {
       );
     }
 
-    const hargaBerlaku = Number(
-      profil.tier === "master" ? produk.harga_jual_master : produk.harga_jual_biasa,
-    );
+    // Produk tagihan (pascabayar): harga bukan dari tabel produk, tapi dari hasil cek tagihan milik agen ini
+    // yang dihitung ulang di sini (klien tidak bisa menentukan nominal).
+    const adalahTagihan = produk.tipe === "tagihan";
+    let cekTagihanId: string | null = null;
+    let hargaBerlaku: number;
+
+    if (adalahTagihan) {
+      if (metode_bayar === "qris") {
+        return new Response(
+          JSON.stringify({ error: "Tagihan hanya bisa dibayar dengan saldo" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const cekId = typeof body?.cek_tagihan_id === "string" ? body.cek_tagihan_id.trim() : "";
+      const { data: cek } = cekId
+        ? await supabase
+            .from("cek_tagihan")
+            .select("id, agen_id, kode_produk, id_pelanggan, status, nominal_tagihan, admin_provider, kedaluwarsa_at")
+            .eq("id", cekId)
+            .maybeSingle()
+        : { data: null };
+
+      const cekValid =
+        cek &&
+        cek.agen_id === user.id &&
+        cek.status === "berhasil" &&
+        cek.kode_produk === kode_produk &&
+        cek.id_pelanggan === nomor_tujuan &&
+        new Date(cek.kedaluwarsa_at).getTime() > Date.now();
+      if (!cek || !cekValid) {
+        return new Response(
+          JSON.stringify({ error: "Cek tagihan tidak valid atau sudah kedaluwarsa, silakan cek ulang", kode: "cek_tidak_valid" }),
+          { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      hargaBerlaku = hitungTotalTagihan(
+        Number(cek.nominal_tagihan),
+        Number(cek.admin_provider ?? 0),
+        profil.tier,
+      );
+      cekTagihanId = cek.id;
+    } else {
+      hargaBerlaku = Number(
+        profil.tier === "master" ? produk.harga_jual_master : produk.harga_jual_biasa,
+      );
+    }
 
     if (!Number.isFinite(hargaBerlaku) || hargaBerlaku <= 0) {
       return new Response(
@@ -220,6 +265,27 @@ Deno.serve(async (req) => {
       );
     }
 
+    // Klaim cek tagihan (berhasil -> dipakai) sebelum saldo disentuh, supaya satu cek hanya membayar satu transaksi
+    const lepaskanCek = async () => {
+      if (cekTagihanId) {
+        await supabase.from("cek_tagihan").update({ status: "berhasil" }).eq("id", cekTagihanId).eq("status", "dipakai");
+      }
+    };
+    if (cekTagihanId) {
+      const { data: klaim } = await supabase
+        .from("cek_tagihan")
+        .update({ status: "dipakai" })
+        .eq("id", cekTagihanId)
+        .eq("status", "berhasil")
+        .select("id");
+      if (!klaim || klaim.length === 0) {
+        return new Response(
+          JSON.stringify({ error: "Cek tagihan sudah dipakai atau kedaluwarsa, silakan cek ulang", kode: "cek_tidak_valid" }),
+          { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+    }
+
     // 4. CEK & POTONG SALDO SECARA ATOMIC
     const { data: rpcData, error: rpcError } = await supabase.rpc("potong_saldo_atomic", {
       p_agen_id: user.id,
@@ -227,6 +293,7 @@ Deno.serve(async (req) => {
     });
 
     if (rpcError || !rpcData) {
+      await lepaskanCek();
       return new Response(
         JSON.stringify({ error: "Saldo tidak mencukupi" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -253,11 +320,13 @@ Deno.serve(async (req) => {
         pesan_request: pesan_request_tersimpan,
         saldo_sebelum,
         saldo_sesudah,
+        ...(cekTagihanId ? { cek_tagihan_id: cekTagihanId } : {}),
       })
       .select("id")
       .single();
 
     if (transaksiError || !transaksi) {
+      await lepaskanCek();
       // Kalau insert transaksi gagal, refund saldo
       await supabase.rpc("refund_saldo", {
       p_agen_id: user.id,
@@ -280,6 +349,7 @@ Deno.serve(async (req) => {
       const direfund = kegagalan === "pasti_tidak_terkirim";
 
       if (direfund) {
+        await lepaskanCek();
         const { error: refundError } = await supabase.rpc("refund_saldo", {
           p_agen_id: user.id,
           p_jumlah: hargaBerlaku,

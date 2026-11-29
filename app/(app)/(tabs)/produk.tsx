@@ -46,6 +46,7 @@ export default function ProdukKategoriScreen() {
         .from('produk')
         .select('kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master')
         .eq('aktif', true)
+        .eq('tipe', 'prabayar')
         .order('nama', { ascending: true }),
       // Tier hanya dipakai untuk harga di hasil pencarian; kegagalannya tidak boleh menutup daftar kategori
       ambilProfilSaya().catch(() => null),
