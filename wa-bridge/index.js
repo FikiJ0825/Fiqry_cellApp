@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
@@ -18,6 +19,13 @@ let waSocket = null;
 let whatsappConnected = false;
 
 const AUTH_FOLDER = './auth_info_baileys';
+
+/** Bandingkan token tanpa bocor waktu (hash dulu supaya panjangnya sama). */
+function samaRahasia(a, b) {
+  const ha = createHash('sha256').update(String(a)).digest();
+  const hb = createHash('sha256').update(String(b)).digest();
+  return timingSafeEqual(ha, hb);
+}
 const PORT = process.env.PORT || 3001;
 
 /**
@@ -125,7 +133,7 @@ function verifyAuth(req, res, next) {
   }
 
   const token = authHeader.slice('Bearer '.length);
-  if (!secret || token !== secret) {
+  if (!secret || !samaRahasia(token, secret)) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
@@ -218,31 +226,19 @@ async function startWhatsApp() {
 
       const text = getMessageText(message);
 
-      // DEBUG sementara: log data mentah sebelum filter nomor pengirim
-      console.log('=== PESAN MASUK ===');
-      console.log('Raw remoteJid: ' + message.key.remoteJid);
-      console.log(
-        'Participant (jika ada, untuk pesan grup/LID): ' +
-          (message.key.participant ?? '(tidak ada)'),
-      );
-      console.log('Isi pesan: ' + (text ?? '(tidak ada teks)'));
-      console.log('======================');
-
       if (!text) continue;
 
       const remoteJid = message.key.remoteJid;
       if (!remoteJid) continue;
 
       if (!centerLid || remoteJid !== centerLid) {
-        console.info(
-          `Pesan masuk di-skip (bukan dari WA_CENTER_LID): ${remoteJid}`,
-        );
+        // Isi dan pengirim pesan pribadi tidak dicatat (privasi pengguna & pelanggan)
         continue;
       }
 
       // Semua pesan dari WA Center diteruskan apa adanya. Klasifikasi (sukses / gagal / diproses / abaikan)
       // dilakukan di wa-webhook, supaya balasan gagal seperti "kode PIN Anda salah" juga sampai ke sana.
-      console.log(`Pesan dari WA Center, meneruskan ke webhook: ${text}`);
+      console.log(`Pesan dari WA Center diteruskan ke webhook (${text.length} karakter)`);
       await forwardTransactionReplyToWebhook(text);
     }
   });

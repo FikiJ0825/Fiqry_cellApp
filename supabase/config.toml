@@ -375,8 +375,8 @@ allow_dynamic_registration = false
 [functions.wa-webhook]
 verify_jwt = false
 
-# Callback pembayaran dari Duitku — keaslian dicek lewat signature HMAC, bukan JWT
-[functions.duitku-callback]
+# Penerus notifikasi DANA Bisnis (MacroDroid) — keaslian dicek lewat header x-notif-secret + package
+[functions.terima-notifikasi-bayar]
 verify_jwt = false
 
 [edge_runtime]

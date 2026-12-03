@@ -10,6 +10,7 @@ import { formatNomorWaDisplay } from '../../../lib/auth-utils'
 import { supabase } from '../../../lib/supabase'
 import { Theme, useStyles } from '../../../lib/theme'
 import { useFotoProfil } from '../../../lib/useFotoProfil'
+import { useJarakBawah } from '../../../lib/useJarakBawah'
 
 interface ProfilAdmin {
   nama: string | null
@@ -19,6 +20,7 @@ interface ProfilAdmin {
 
 export default function ProfilAdminScreen() {
   const styles = useStyles(buatStyles)
+  const jarakBawah = useJarakBawah(40)
   const [profil, setProfil] = useState<ProfilAdmin | null>(null)
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export default function ProfilAdminScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: jarakBawah }]} showsVerticalScrollIndicator={false}>
         <View style={styles.atas}>
           <Avatar
             nama={profil?.nama ?? 'Admin'}

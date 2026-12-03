@@ -12,9 +12,11 @@ import { ambilProfilSaya, ProfilSaya } from '../../lib/profil'
 import { bukaBantuanWa } from '../../lib/topup'
 import { Theme, useStyles } from '../../lib/theme'
 import { useTour } from '../../lib/tour/useTour'
+import { useJarakBawah } from '../../lib/useJarakBawah'
 
 export default function PanduanScreen() {
   const styles = useStyles(buatStyles)
+  const jarakBawah = useJarakBawah(40)
   const router = useRouter()
   const { mintaMulai } = useTour()
   const [profil, setProfil] = useState<ProfilSaya | null>(null)
@@ -27,7 +29,7 @@ export default function PanduanScreen() {
   }, [])
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: jarakBawah }]}>
       <Card style={styles.hero}>
         <IconTile ikon="book-outline" warna="sky" size={52} />
         <View style={styles.heroTeks}>

@@ -15,6 +15,7 @@ import { formatRupiah } from '../../../lib/format'
 import { supabase } from '../../../lib/supabase'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
 import { catatanBawaan, formatWaktu, getStatusIkon, getStatusPastel } from '../../../lib/transaksi'
+import { useJarakBawah } from '../../../lib/useJarakBawah'
 
 interface DetailTransaksi {
   id: string
@@ -32,6 +33,7 @@ const KOLOM_DASAR = 'id, kode_produk, nomor_tujuan, status, saldo_sebelum, saldo
 
 export default function DetailTransaksiScreen() {
   const styles = useStyles(buatStyles)
+  const jarakBawah = useJarakBawah(40)
   const { colors, pastel } = useTheme()
   const { id } = useLocalSearchParams<{ id: string }>()
 
@@ -139,7 +141,7 @@ export default function DetailTransaksiScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.isi} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.isi, { paddingBottom: jarakBawah }]} showsVerticalScrollIndicator={false}>
         <Card style={styles.kepala}>
           <IconTile ikon={getStatusIkon(data.status)} warna={getStatusPastel(data.status)} size={64} />
           <Text style={styles.harga}>{formatRupiah(harga)}</Text>

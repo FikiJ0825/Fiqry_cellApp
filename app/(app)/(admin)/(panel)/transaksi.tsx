@@ -240,6 +240,7 @@ export default function AdminTransaksiScreen() {
       </View>
 
       <FlatList
+        keyboardShouldPersistTaps="handled"
         data={tampil}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}

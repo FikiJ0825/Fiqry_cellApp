@@ -3,14 +3,16 @@
 #
 # 1) Buat pesanan QRIS / top up di aplikasi, catat TOTAL BAYAR yang tampil (mis. 10037).
 # 2) Kirim notifikasi palsu dengan nominal yang sama:
-#      .\uji_notifikasi_bayar.ps1 -Secret <NOTIF_BAYAR_SECRET> -Nominal 10037
+#      .\uji_notifikasi_bayar.ps1 -Secret <NOTIF_BAYAR_SECRET> -Package <NOTIF_BAYAR_PACKAGE> -Nominal 10037
 #    Hasil yang diharapkan: {"hasil":"cocok"}, pesanan jadi pending / saldo bertambah.
 # 3) Kirim ulang perintah yang sama: {"hasil":"tidak_cocok"} (tidak boleh kredit dua kali).
 # 4) Secret salah: HTTP 401.  Nominal tidak ada pesanannya: {"hasil":"tidak_cocok"}.
+# 5) Package lain (mis. -Package com.whatsapp): {"hasil":"ditolak"}.
 #
 # Untuk menguji teks notifikasi ASLI, pakai -Teks "<salin isi notifikasi DANA>"; -Nominal diabaikan.
 param(
   [Parameter(Mandatory)] [string] $Secret,
+  [Parameter(Mandatory)] [string] $Package,
   [string] $Nominal = '10037',
   [string] $Teks = '',
   [string] $Url = 'https://clbinerltxwxobbtxfad.supabase.co/functions/v1/terima-notifikasi-bayar'
@@ -18,7 +20,7 @@ param(
 
 if (-not $Teks) { $Teks = "Kamu menerima Rp $('{0:N0}' -f [int]$Nominal -replace ',', '.') dari UJI COBA" }
 
-$body = @{ teks = $Teks } | ConvertTo-Json -Compress
+$body = @{ teks = $Teks; package = $Package } | ConvertTo-Json -Compress
 
 try {
   $res = Invoke-WebRequest -Uri $Url -Method Post -Body $body -ContentType 'application/json' `

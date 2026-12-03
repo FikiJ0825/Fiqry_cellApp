@@ -9,6 +9,7 @@ import { Font, FontSize, PastelNama, Spacing } from '../../constants/theme'
 import { ambilNotifikasi, Notifikasi, tandaiDibaca } from '../../lib/notifikasi'
 import { Theme, useStyles, useTheme } from '../../lib/theme'
 import { formatWaktu } from '../../lib/transaksi'
+import { useJarakBawah } from '../../lib/useJarakBawah'
 
 function tampilanJenis(n: Notifikasi): { ikon: IoniconName; warna: PastelNama } {
   if (n.jenis === 'topup') return { ikon: 'wallet-outline', warna: 'mint' }
@@ -19,6 +20,7 @@ function tampilanJenis(n: Notifikasi): { ikon: IoniconName; warna: PastelNama } 
 
 export default function NotifikasiScreen() {
   const styles = useStyles(buatStyles)
+  const jarakBawah = useJarakBawah(Spacing.xxl)
   const { colors } = useTheme()
   const router = useRouter()
   const [data, setData] = useState<Notifikasi[]>([])
@@ -71,7 +73,7 @@ export default function NotifikasiScreen() {
   return (
     <FlatList
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: jarakBawah }]}
       data={data}
       keyExtractor={(n) => n.id}
       refreshControl={

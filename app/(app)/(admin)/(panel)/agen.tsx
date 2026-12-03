@@ -90,6 +90,7 @@ export default function AdminAgenScreen() {
         autoCorrect={false}
       />
       <FlatList
+        keyboardShouldPersistTaps="handled"
         data={tampil}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}

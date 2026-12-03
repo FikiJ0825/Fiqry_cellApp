@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.116.0";
 import { prosesBayarQris } from "../_shared/bayar-qris.ts";
 import { bacaNotifikasi, samaRahasia } from "../_shared/notif-bayar.ts";
 
@@ -6,7 +6,8 @@ import { bacaNotifikasi, samaRahasia } from "../_shared/notif-bayar.ts";
 // seperti MacroDroid/Tasker) lalu mengonfirmasi otomatis pesanan/top up QRIS yang total bayarnya sama.
 //
 // Dideploy dengan verify_jwt=false (pemanggilnya bukan pengguna Supabase); keamanan memakai header
-// rahasia x-notif-secret yang dibandingkan dengan env NOTIF_BAYAR_SECRET.
+// rahasia x-notif-secret (env NOTIF_BAYAR_SECRET) dan field JSON "package" yang harus sama dengan
+// env NOTIF_BAYAR_PACKAGE (package aplikasi DANA Bisnis). Panduan HP: supabase/checks/PANDUAN_MACRODROID.md
 // Jika tidak ada yang cocok, tidak terjadi apa-apa: admin tetap bisa mengonfirmasi dari Admin > Transaksi.
 
 const MAKS_TEKS = 2000;
@@ -18,21 +19,22 @@ function balas(isi: Record<string, unknown>, status = 200): Response {
   });
 }
 
-// Aplikasi peneruspesan berbeda-beda: terima JSON {teks|text|message|body}, atau teks mentah.
-async function ambilTeks(req: Request): Promise<string> {
+// Aplikasi peneruspesan berbeda-beda: terima JSON {teks|text|message|body, package}, atau teks mentah.
+async function ambilKiriman(req: Request): Promise<{ teks: string; paket: string }> {
   const mentah = (await req.text()).slice(0, MAKS_TEKS * 2);
   try {
     const json = JSON.parse(mentah);
     if (json && typeof json === "object") {
+      const paket = typeof json.package === "string" ? json.package.trim() : "";
       for (const kunci of ["teks", "text", "message", "body", "isi"]) {
-        if (typeof json[kunci] === "string") return json[kunci].slice(0, MAKS_TEKS);
+        if (typeof json[kunci] === "string") return { teks: json[kunci].slice(0, MAKS_TEKS), paket };
       }
-      return "";
+      return { teks: "", paket };
     }
   } catch {
     // bukan JSON: pakai teks apa adanya
   }
-  return mentah.slice(0, MAKS_TEKS);
+  return { teks: mentah.slice(0, MAKS_TEKS), paket: "" };
 }
 
 Deno.serve(async (req) => {
@@ -47,10 +49,11 @@ Deno.serve(async (req) => {
       return balas({ error: "Konfigurasi server belum lengkap" }, 500);
     }
 
-    const kiriman = req.headers.get("x-notif-secret") ?? "";
-    if (!(await samaRahasia(kiriman, rahasia))) return balas({ error: "Tidak diizinkan" }, 401);
+    const rahasiaKiriman = req.headers.get("x-notif-secret") ?? "";
+    if (!(await samaRahasia(rahasiaKiriman, rahasia))) return balas({ error: "Tidak diizinkan" }, 401);
 
-    const teks = (await ambilTeks(req)).trim();
+    const kiriman = await ambilKiriman(req);
+    const teks = kiriman.teks.trim();
     if (!teks) return balas({ error: "Teks notifikasi kosong" }, 400);
 
     const service = createClient(url, kunciService);
@@ -69,6 +72,19 @@ Deno.serve(async (req) => {
       });
       if (error) console.error("Gagal mencatat notifikasi_bayar:", error.message);
     };
+
+    // Hanya notifikasi dari aplikasi DANA Bisnis yang dipercaya. Tanpa ini, WA/SMS berisi
+    // "Rp50.037 diterima" yang diteruskan dari HP pemilik bisa mengonfirmasi pembayaran palsu.
+    const paketDiizinkan = (Deno.env.get("NOTIF_BAYAR_PACKAGE") ?? "").trim();
+    if (!paketDiizinkan) {
+      await catat("ditolak", { catatan: "Env NOTIF_BAYAR_PACKAGE belum diisi" });
+      console.error("Env NOTIF_BAYAR_PACKAGE belum diisi; semua notifikasi ditolak");
+      return balas({ error: "Konfigurasi server belum lengkap" }, 500);
+    }
+    if (kiriman.paket !== paketDiizinkan) {
+      await catat("ditolak", { catatan: `Package tidak diizinkan: ${kiriman.paket || "(kosong)"}` });
+      return balas({ hasil: "ditolak" });
+    }
 
     const baca = bacaNotifikasi(teks);
     if (!baca.ok) {

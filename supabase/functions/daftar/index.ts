@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.116.0";
 import { nomorWaKeEmail, nomorWaValid, normalisasiNomorWa } from "../_shared/nomor.ts";
 import { hashOtp } from "../_shared/otp.ts";
 

@@ -11,9 +11,11 @@ import { FontSize, Radius, Spacing, Font } from '../../constants/theme'
 import { panggilFungsi } from '../../lib/functions'
 import { supabase } from '../../lib/supabase'
 import { Theme, useStyles } from '../../lib/theme'
+import { useJarakBawah } from '../../lib/useJarakBawah'
 
 export default function PinScreen() {
   const styles = useStyles(buatStyles)
+  const jarakBawah = useJarakBawah(40)
   const router = useRouter()
   const [punyaPin, setPunyaPin] = useState<boolean | null>(null)
   const [pinLama, setPinLama] = useState('')
@@ -61,7 +63,7 @@ export default function PinScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: jarakBawah }]} keyboardShouldPersistTaps="handled">
         <View style={styles.judulBaris}>
           <IconTile ikon="shield-checkmark-outline" warna="sky" size={52} />
           <View style={styles.judulTeks}>

@@ -20,6 +20,7 @@ import { formatRupiah } from '../../../lib/format'
 import { supabase } from '../../../lib/supabase'
 import { formatWaktu } from '../../../lib/transaksi'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
+import { useJarakBawah } from '../../../lib/useJarakBawah'
 
 interface AgenDetail {
   id: string
@@ -36,6 +37,7 @@ interface AgenDetail {
 
 export default function AgenDetailScreen() {
   const styles = useStyles(buatStyles)
+  const jarakBawah = useJarakBawah(40)
   const { colors } = useTheme()
   const { id } = useLocalSearchParams<{ id: string }>()
   const [agen, setAgen] = useState<AgenDetail | null>(null)
@@ -99,9 +101,12 @@ export default function AgenDetailScreen() {
     ])
   }
 
-  const ubahProfil = async (perubahan: { aktif?: boolean; tier?: string }) => {
+  const ubahProfil = async (perubahan: { aktif?: boolean; tier?: 'biasa' | 'master' }) => {
     setBusy(true)
-    const { error } = await supabase.from('profiles').update(perubahan).eq('id', id)
+    // Tier lewat RPC: Master manual juga mendapat masa tenggang 2 bulan (tidak langsung turun malam itu)
+    const { error } = perubahan.tier
+      ? await supabase.rpc('ubah_tier_admin', { p_agen: id, p_tier: perubahan.tier })
+      : await supabase.from('profiles').update(perubahan).eq('id', id)
     setBusy(false)
 
     if (error) {
@@ -138,7 +143,7 @@ export default function AgenDetailScreen() {
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Stack.Screen options={{ title: agen.nama ?? 'Detail Agen' }} />
-      <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.container} contentContainerStyle={[styles.content, { paddingBottom: jarakBawah }]} keyboardShouldPersistTaps="handled">
         <View style={styles.avatarWrap}>
           <Avatar nama={agen.nama} fotoUrl={agen.foto_url} ukuran={88} timbul />
         </View>

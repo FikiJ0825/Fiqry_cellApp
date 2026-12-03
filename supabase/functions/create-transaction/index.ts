@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.116.0";
 import { hitungTotalTagihan, susunPesanRequest, susunPesanTersimpan } from "../_shared/balasan.ts";
 import { periksaPin } from "../_shared/pin.ts";
 import { kirimKeWaCenter } from "../_shared/wa-center.ts";
@@ -362,13 +362,16 @@ Deno.serve(async (req) => {
         }
       }
 
+      // Tidak pasti -> tetap "diproses" (bukan "gagal" tanpa refund): balasan WA Center yang datang
+      // belakangan masih bisa menutupnya, dan bila admin menandai gagal, saldo dikembalikan
+      // lewat selesaikan_transaksi_admin. Notifikasi "gagal, saldo dikembalikan" juga tidak menyesatkan.
       await supabase
         .from("transaksi")
         .update({
-          status: "gagal",
+          status: direfund ? "gagal" : "diproses",
           pesan_balasan_mentah: direfund
             ? "Gagal mengirim ke WA Bridge (saldo dikembalikan)"
-            : "Gagal mengirim ke WA Bridge (status pengiriman tidak pasti, cek manual)",
+            : "Pengiriman ke WA Bridge tidak pasti (timeout), menunggu balasan / cek manual admin",
         })
         .eq("id", transaksi.id);
 
@@ -376,7 +379,7 @@ Deno.serve(async (req) => {
         JSON.stringify({
           error: direfund
             ? "Gagal menghubungi server transaksi, saldo dikembalikan. Coba lagi nanti."
-            : "Pengiriman transaksi tidak pasti, hubungi admin sebelum mencoba lagi.",
+            : "Transaksi sedang dicek. Pantau statusnya di Riwayat dan jangan mengulang pembelian yang sama; saldo dikembalikan bila gagal.",
         }),
         { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );

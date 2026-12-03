@@ -25,6 +25,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "allowBackup": false,
       "package": "com.maf_logictech.AppPulsa",
       "runtimeVersion": {
         "policy": "appVersion"
@@ -49,7 +50,8 @@
           "backgroundColor": "#1D1015"
         }
       ],
-      "expo-image"
+      "expo-image",
+      "expo-secure-store"
     ],
     "extra": {
       "router": {},

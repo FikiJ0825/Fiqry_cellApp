@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.116.0";
 import { CATATAN_TAGIHAN, susunPesanCek } from "../_shared/balasan.ts";
 import { kirimKeWaCenter } from "../_shared/wa-center.ts";
 

@@ -12,6 +12,7 @@ import { Radius, Spacing } from '../../../constants/theme'
 import { ambilProfilSaya, hargaUntukTier } from '../../../lib/profil'
 import { supabase } from '../../../lib/supabase'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
+import { useJarakBawah } from '../../../lib/useJarakBawah'
 
 interface ProdukRow {
   kode_produk: string
@@ -22,6 +23,7 @@ interface ProdukRow {
 
 export default function ProdukPerKategoriScreen() {
   const styles = useStyles(buatStyles)
+  const jarakBawah = useJarakBawah(40)
   const { colors } = useTheme()
   const router = useRouter()
   const { kategori } = useLocalSearchParams<{ kategori: string }>()
@@ -98,7 +100,7 @@ export default function ProdukPerKategoriScreen() {
         <FlatList
           data={tampil}
           keyExtractor={(item) => item.kode_produk}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: jarakBawah }]}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={() => muat(true)} colors={[colors.primary]} tintColor={colors.primary} />

@@ -4,8 +4,9 @@ import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useState } from 'react'
 import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { Alert, bukaTautanLuar } from '../../../lib/dialog'
+import GantiNomorCard from '../../../components/profil/GantiNomorCard'
 import KartuBonus from '../../../components/profil/KartuBonus'
-import KartuReferral from '../../../components/profil/KartuReferral'
+import KartuReferral, { ProgresMaster } from '../../../components/profil/KartuReferral'
 import MenuList from '../../../components/profil/MenuList'
 import PilihTema from '../../../components/profil/PilihTema'
 import ProfilHeader from '../../../components/profil/ProfilHeader'
@@ -17,7 +18,7 @@ import Loading from '../../../components/ui/Loading'
 import Screen from '../../../components/ui/Screen'
 import { NOMOR_WA_ADMIN } from '../../../constants/config'
 import { FontSize, Radius, Spacing, Font } from '../../../constants/theme'
-import { formatNomorWaDisplay, mapSupabaseError, normalizeNomorWa } from '../../../lib/auth-utils'
+import { formatNomorWaDisplay, mapSupabaseError } from '../../../lib/auth-utils'
 import { formatRupiah } from '../../../lib/format'
 import { supabase } from '../../../lib/supabase'
 import { useFotoProfil } from '../../../lib/useFotoProfil'
@@ -69,7 +70,8 @@ export default function ProfilScreen() {
   const [loadingProfile, setLoadingProfile] = useState(true)
   const [isEditing, setIsEditing] = useState(false)
   const [editNama, setEditNama] = useState('')
-  const [editNomorWa, setEditNomorWa] = useState('')
+  const [gantiNomor, setGantiNomor] = useState(false)
+  const [progres, setProgres] = useState<ProgresMaster | null>(null)
   const [saving, setSaving] = useState(false)
   const [claimingBonus, setClaimingBonus] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
@@ -114,6 +116,10 @@ export default function ProfilScreen() {
       }
 
       setProfile(data)
+
+      // Progres menuju Master; gagal dimuat (mis. migrasi 018 belum jalan) cukup disembunyikan
+      const { data: dataProgres, error: errProgres } = await supabase.rpc('progres_master_saya')
+      setProgres(errProgres ? null : (dataProgres as ProgresMaster))
     } catch {
       showError('Terjadi kesalahan, silakan coba lagi')
     } finally {
@@ -131,10 +137,8 @@ export default function ProfilScreen() {
     if (!profile) return
 
     setEditNama(profile.nama ?? '')
-    setEditNomorWa(
-      profile.nomor_wa ? formatNomorWaDisplay(profile.nomor_wa) : '',
-    )
     setErrorMessage('')
+    setGantiNomor(false)
     setIsEditing(true)
   }
 
@@ -143,7 +147,8 @@ export default function ProfilScreen() {
     setErrorMessage('')
   }
 
-  const performSave = async (trimmedNama: string, normalizedWa: string, waChanged: boolean) => {
+  // Nomor WA tidak bisa diubah di sini: harus lewat GantiNomorCard (OTP ke nomor baru).
+  const performSave = async (trimmedNama: string) => {
     setSaving(true)
     setErrorMessage('')
 
@@ -158,31 +163,9 @@ export default function ProfilScreen() {
         return
       }
 
-      if (waChanged) {
-        const { data: existingProfile, error: checkError } = await supabase
-          .from('profiles')
-          .select('id')
-          .eq('nomor_wa', normalizedWa)
-          .neq('id', user.id)
-          .maybeSingle()
-
-        if (checkError) {
-          showError(mapSupabaseError(checkError.message))
-          return
-        }
-
-        if (existingProfile) {
-          showError('Nomor WhatsApp sudah digunakan akun lain')
-          return
-        }
-      }
-
       const { error: updateError } = await supabase
         .from('profiles')
-        .update({
-          nama: trimmedNama,
-          nomor_wa: normalizedWa,
-        })
+        .update({ nama: trimmedNama })
         .eq('id', user.id)
 
       if (updateError) {
@@ -207,45 +190,13 @@ export default function ProfilScreen() {
     setErrorMessage('')
 
     const trimmedNama = editNama.trim()
-    const trimmedNomorWa = editNomorWa.trim()
 
     if (!trimmedNama) {
       showError('Nama lengkap wajib diisi')
       return
     }
 
-    if (!trimmedNomorWa) {
-      showError('Nomor WhatsApp wajib diisi')
-      return
-    }
-
-    const normalizedWa = normalizeNomorWa(trimmedNomorWa)
-
-    if (!normalizedWa || normalizedWa.length < 10) {
-      showError('Nomor WhatsApp tidak valid')
-      return
-    }
-
-    const waChanged = normalizedWa !== (profile.nomor_wa ?? '')
-
-    if (waChanged) {
-      const displayNewWa = formatNomorWaDisplay(normalizedWa)
-
-      Alert.alert(
-        'Konfirmasi Ubah Nomor',
-        `Nomor WhatsApp akan diubah menjadi ${displayNewWa}. Pastikan nomor ini aktif untuk transaksi pulsa/paket data. Lanjutkan?`,
-        [
-          { text: 'Batal', style: 'cancel' },
-          {
-            text: 'Lanjutkan',
-            onPress: () => performSave(trimmedNama, normalizedWa, true),
-          },
-        ],
-      )
-      return
-    }
-
-    performSave(trimmedNama, normalizedWa, false)
+    performSave(trimmedNama)
   }
 
   const performClaimBonus = async (jumlah: number) => {
@@ -399,21 +350,21 @@ export default function ProfilScreen() {
                 autoCapitalize="words"
                 editable={!saving}
               />
-              <Input
-                label="Nomor WhatsApp"
-                ikon="logo-whatsapp"
-                value={editNomorWa}
-                onChangeText={setEditNomorWa}
-                placeholder="Contoh: 081234567890"
-                keyboardType="phone-pad"
-                editable={!saving}
-              />
 
               <View style={styles.formAksi}>
                 <Button label="Batal" variant="outline" onPress={cancelEditing} disabled={saving} style={styles.formTombol} />
                 <Button label="Simpan" onPress={handleSave} loading={saving} style={styles.formTombol} />
               </View>
             </Card>
+          ) : gantiNomor ? (
+            <GantiNomorCard
+              nomorSekarang={profile.nomor_wa}
+              onBatal={() => setGantiNomor(false)}
+              onSelesai={() => {
+                setGantiNomor(false)
+                fetchProfile()
+              }}
+            />
           ) : (
             <>
               <Card style={styles.info}>
@@ -428,7 +379,10 @@ export default function ProfilScreen() {
                     {profile.nomor_wa ? formatNomorWaDisplay(profile.nomor_wa) : '-'}
                   </Text>
                 </View>
-                <Button label="Edit Profil" icon="create-outline" variant="outline" size="sm" onPress={startEditing} />
+                <View style={styles.formAksi}>
+                  <Button label="Edit Nama" icon="create-outline" variant="outline" size="sm" onPress={startEditing} style={styles.formTombol} />
+                  <Button label="Ganti Nomor" icon="logo-whatsapp" variant="outline" size="sm" onPress={() => setGantiNomor(true)} style={styles.formTombol} />
+                </View>
               </Card>
 
               {hasBonusPending ? (
@@ -440,7 +394,7 @@ export default function ProfilScreen() {
                 />
               ) : null}
 
-              <KartuReferral kode={profile.kode_referral} onSalin={handleCopyReferral} />
+              <KartuReferral kode={profile.kode_referral} onSalin={handleCopyReferral} progres={progres} isMaster={isMaster} />
             </>
           )}
 

@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.116.0";
 import {
   CATATAN,
   formatKeDariPesan,
@@ -410,28 +410,8 @@ Deno.serve(async (req) => {
     // 4A. SN + catatan untuk halaman Detail Transaksi di app
     await simpanDetail(supabase, transaksi.id, { sn: hasil.sn, catatan: hasil.catatan });
 
-    // 4B. KALAU BERHASIL → UPDATE PROGRESS REFERRAL & CEK BONUS HARIAN
-    if (statusBaru === "berhasil") {
-      const { error: referralError } = await supabase.rpc(
-        "update_referral_progress",
-        {
-          user_id: transaksi.agen_id,
-        },
-      );
-      if (referralError) {
-        console.error("Gagal update referral progress:", referralError.message);
-      }
-
-      const { error: bonusError } = await supabase.rpc(
-        "cek_bonus_transaksi_harian",
-        {
-          user_id: transaksi.agen_id,
-        },
-      );
-      if (bonusError) {
-        console.error("Gagal cek bonus transaksi harian:", bonusError.message);
-      }
-    }
+    // 4B. Progres referral (naik Master) & bonus harian dihitung trigger trg_transaksi_berhasil_upd
+    //     (migrasi 018) dalam transaksi database yang sama dengan perubahan status di atas.
 
     // 5. KALAU GAGAL → REFUND SALDO AGEN
     if (statusBaru === "gagal") {

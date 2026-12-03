@@ -1,6 +1,6 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.116.0";
 import { nomorWaValid, normalisasiNomorWa } from "../_shared/nomor.ts";
-import { buatKodeOtp, hashOtp } from "../_shared/otp.ts";
+import { buatKodeOtp, cekBatasIp, hashOtp } from "../_shared/otp.ts";
 import { kirimPesanWa } from "../_shared/wa-center.ts";
 
 const corsHeaders = {
@@ -36,6 +36,9 @@ Deno.serve(async (req) => {
 
     const { data: ada } = await service.from("profiles").select("id").eq("nomor_wa", nomor).maybeSingle();
     if (ada) return balas({ error: "Nomor WhatsApp sudah terdaftar" }, 409);
+
+    const ditolak = await cekBatasIp(service, req);
+    if (ditolak) return balas({ error: ditolak }, 429);
 
     const kode = buatKodeOtp();
     const hash = await hashOtp(kunciService, nomor, kode);

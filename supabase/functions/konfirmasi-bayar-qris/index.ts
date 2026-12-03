@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.116.0";
 import { prosesBayarQris } from "../_shared/bayar-qris.ts";
 
 const corsHeaders = {

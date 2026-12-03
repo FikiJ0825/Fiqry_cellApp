@@ -20,6 +20,7 @@
     "expo-linear-gradient": "~58.0.3",
     "expo-linking": "~58.0.14",
     "expo-router": "~58.0.26",
+    "expo-secure-store": "~58.0.3",
     "expo-splash-screen": "~58.0.12",
     "expo-status-bar": "~58.0.4",
     "expo-updates": "~58.0.18",
@@ -53,9 +54,8 @@
     "supabase:functions:deploy:wa-webhook": "supabase functions deploy wa-webhook",
     "supabase:functions:deploy:create-transaction": "supabase functions deploy create-transaction",
     "supabase:functions:deploy:atur-pin": "supabase functions deploy atur-pin",
-    "supabase:functions:deploy:buat-topup": "supabase functions deploy buat-topup",
-    "supabase:functions:deploy:duitku-callback": "supabase functions deploy duitku-callback --no-verify-jwt",
-    "supabase:functions:deploy:cek-topup": "supabase functions deploy cek-topup"
+    "supabase:functions:deploy:ganti-nomor": "supabase functions deploy ganti-nomor",
+    "supabase:functions:deploy:terima-notifikasi-bayar": "supabase functions deploy terima-notifikasi-bayar --no-verify-jwt"
   },
   "private": true
 }
