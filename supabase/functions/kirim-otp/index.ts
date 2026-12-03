@@ -52,11 +52,21 @@ Deno.serve(async (req) => {
       nomor,
       `Kode verifikasi AdePulsa Anda: *${kode}*\nBerlaku 5 menit. Jangan berikan kode ini kepada siapa pun.`,
     );
-    if (hasil !== "terkirim") {
-      return balas({ error: "Gagal mengirim kode ke WhatsApp. Pastikan nomor aktif lalu coba lagi" }, 502);
+    if (hasil === "pasti_tidak_terkirim") {
+      // Masalahnya di sisi server (wa-bridge terputus / menolak), bukan nomor pengguna. Hapus kode yang
+      // tidak pernah terkirim supaya tidak memakan jatah 60 detik dan 3x per jam milik pengguna.
+      const { error: errHapus } = await service.from("otp_wa").delete().eq("nomor_wa", nomor).eq("kode_hash", hash);
+      if (errHapus) console.error("Gagal menghapus OTP yang tidak terkirim:", errHapus.message);
+      return balas({
+        error: "Layanan WhatsApp AdePulsa sedang gangguan, kode belum terkirim. Silakan coba lagi beberapa menit lagi",
+      }, 503);
     }
 
-    return balas({ status: "terkirim" });
+    // "tidak_pasti" (timeout): pesan mungkin tetap sampai, jadi biarkan pengguna lanjut ke layar kode;
+    // bila kode tidak masuk, tombol "Kirim ulang kode" aktif setelah 60 detik.
+    if (hasil === "tidak_pasti") console.warn("Kirim OTP tidak pasti (timeout), pengguna tetap diarahkan ke layar kode");
+
+    return balas({ status: hasil });
   } catch (err) {
     console.error("kirim-otp error:", err);
     return balas({ error: "Terjadi kesalahan sistem" }, 500);
