@@ -29,6 +29,8 @@ interface ProdukRow {
   kategori: string | null
   harga_jual_biasa: number
   harga_jual_master: number
+  harga_normal_biasa: number | null
+  harga_normal_master: number | null
   aktif: boolean
 }
 
@@ -53,7 +55,7 @@ export default function KatalogListScreen() {
     try {
       const { data, error } = await supabase
         .from('produk')
-        .select('id, kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master, aktif')
+        .select('id, kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master, harga_normal_biasa, harga_normal_master, aktif')
         .order('kategori', { ascending: true })
         .order('nama', { ascending: true })
 
@@ -144,6 +146,11 @@ export default function KatalogListScreen() {
             {item.aktif ? 'Aktif' : 'Nonaktif'}
           </Text>
         </View>
+        {item.harga_normal_biasa || item.harga_normal_master ? (
+          <View style={styles.badgeKategori}>
+            <Text style={styles.badgeKategoriText}>Promo</Text>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.cardFooter}>

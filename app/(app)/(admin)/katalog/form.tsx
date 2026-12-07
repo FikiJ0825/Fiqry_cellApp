@@ -27,6 +27,8 @@ interface ProdukRow {
   kategori: string | null
   harga_jual_biasa: number
   harga_jual_master: number
+  harga_normal_biasa: number | null
+  harga_normal_master: number | null
   aktif: boolean
 }
 
@@ -53,6 +55,8 @@ export default function KatalogFormScreen() {
   const [kategori, setKategori] = useState<string | null>(null)
   const [hargaBiasa, setHargaBiasa] = useState('')
   const [hargaMaster, setHargaMaster] = useState('')
+  const [hargaNormalBiasa, setHargaNormalBiasa] = useState('')
+  const [hargaNormalMaster, setHargaNormalMaster] = useState('')
   const [aktif, setAktif] = useState(true)
 
   const isBusy = loadingProduk || saving
@@ -63,7 +67,7 @@ export default function KatalogFormScreen() {
       try {
         const { data, error } = await supabase
           .from('produk')
-          .select('id, kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master, aktif')
+          .select('id, kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master, harga_normal_biasa, harga_normal_master, aktif')
           .eq('id', produkId)
           .single()
 
@@ -77,6 +81,8 @@ export default function KatalogFormScreen() {
         setKategori(row.kategori)
         setHargaBiasa(String(row.harga_jual_biasa ?? ''))
         setHargaMaster(String(row.harga_jual_master ?? ''))
+        setHargaNormalBiasa(row.harga_normal_biasa ? String(row.harga_normal_biasa) : '')
+        setHargaNormalMaster(row.harga_normal_master ? String(row.harga_normal_master) : '')
         setAktif(row.aktif)
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Gagal memuat data produk'
@@ -107,6 +113,11 @@ export default function KatalogFormScreen() {
     if (!Number.isFinite(biasa) || biasa <= 0) return 'Harga biasa harus lebih dari 0'
     if (!Number.isFinite(master) || master <= 0) return 'Harga master harus lebih dari 0'
 
+    const normalBiasa = hargaNormalBiasa ? Number.parseInt(hargaNormalBiasa, 10) : null
+    const normalMaster = hargaNormalMaster ? Number.parseInt(hargaNormalMaster, 10) : null
+    if (normalBiasa !== null && normalBiasa <= biasa) return 'Harga normal biasa harus lebih tinggi dari harga biasa, atau kosongkan'
+    if (normalMaster !== null && normalMaster <= master) return 'Harga normal master harus lebih tinggi dari harga master, atau kosongkan'
+
     return null
   }
 
@@ -121,6 +132,8 @@ export default function KatalogFormScreen() {
         kategori,
         harga_jual_biasa: biasa,
         harga_jual_master: master,
+        harga_normal_biasa: hargaNormalBiasa ? Number.parseInt(hargaNormalBiasa, 10) : null,
+        harga_normal_master: hargaNormalMaster ? Number.parseInt(hargaNormalMaster, 10) : null,
         aktif,
       }
 
@@ -292,6 +305,35 @@ export default function KatalogFormScreen() {
             {hargaMaster ? (
               <Text style={styles.hint}>{formatRupiah(Number.parseInt(hargaMaster, 10))}</Text>
             ) : null}
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Harga Normal Biasa (dicoret, opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={hargaNormalBiasa}
+              onChangeText={(v) => setHargaNormalBiasa(hanyaDigit(v))}
+              placeholder="Kosongkan bila bukan promo"
+              placeholderTextColor={colors.grey}
+              keyboardType="number-pad"
+              editable={!isBusy}
+            />
+            <Text style={styles.hint}>
+              Isi harga asli sebelum promo. Agen biasa melihatnya dicoret di samping harga biasa.
+            </Text>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Harga Normal Master (dicoret, opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={hargaNormalMaster}
+              onChangeText={(v) => setHargaNormalMaster(hanyaDigit(v))}
+              placeholder="Kosongkan bila bukan promo"
+              placeholderTextColor={colors.grey}
+              keyboardType="number-pad"
+              editable={!isBusy}
+            />
           </View>
 
           <View style={[styles.fieldGroup, styles.switchRow]}>

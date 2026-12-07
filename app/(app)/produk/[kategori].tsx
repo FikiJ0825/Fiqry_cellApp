@@ -1,6 +1,7 @@
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native'
+import JenisChips from '../../../components/JenisChips'
 import OperatorTabs from '../../../components/OperatorTabs'
 import ProdukBaris from '../../../components/ProdukBaris'
 import EmptyState from '../../../components/ui/EmptyState'
@@ -9,7 +10,7 @@ import Skeleton from '../../../components/ui/Skeleton'
 import { kelompokkanPerOperator, OPERATOR_LAINNYA } from '../../../constants/operator'
 import { getKategoriLabel } from '../../../constants/produk'
 import { Radius, Spacing } from '../../../constants/theme'
-import { ambilProfilSaya, hargaUntukTier } from '../../../lib/profil'
+import { ambilProfilSaya, hargaNormalUntukTier, hargaUntukTier } from '../../../lib/profil'
 import { supabase } from '../../../lib/supabase'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
 import { useJarakBawah } from '../../../lib/useJarakBawah'
@@ -19,6 +20,8 @@ interface ProdukRow {
   nama: string
   harga_jual_biasa: number
   harga_jual_master: number
+  harga_normal_biasa: number | null
+  harga_normal_master: number | null
 }
 
 export default function ProdukPerKategoriScreen() {
@@ -31,6 +34,7 @@ export default function ProdukPerKategoriScreen() {
   const [tier, setTier] = useState<string | null>(null)
   const [cari, setCari] = useState('')
   const [operatorTerpilih, setOperatorTerpilih] = useState<string | null>(null)
+  const [jenisTerpilih, setJenisTerpilih] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
@@ -46,7 +50,7 @@ export default function ProdukPerKategoriScreen() {
           ambilProfilSaya(),
           supabase
             .from('produk')
-            .select('kode_produk, nama, harga_jual_biasa, harga_jual_master')
+            .select('kode_produk, nama, harga_jual_biasa, harga_jual_master, harga_normal_biasa, harga_normal_master')
             .eq('aktif', true)
             .eq('tipe', 'prabayar')
             .eq('kategori', kategori)
@@ -79,12 +83,27 @@ export default function ProdukPerKategoriScreen() {
   const kelompokAktif = kelompok.find((k) => k.operator.id === operatorTerpilih) ?? kelompok[0]
   const tab = useMemo(() => kelompok.map((k) => ({ operator: k.operator, jumlah: k.item.length })), [kelompok])
 
+  // Pilihan jenis (mis. Pulsa | Masa Aktif) hanya muncul bila operator terpilih punya lebih dari satu jenis
+  const pilihanJenis = useMemo(
+    () => (kelompokAktif?.jenis ?? []).map((k) => ({ id: k.jenis.id, label: k.jenis.label, jumlah: k.item.length })),
+    [kelompokAktif],
+  )
+  const adaJenis = pilihanJenis.length > 1
+  const jenisAktif = adaJenis ? (pilihanJenis.find((j) => j.id === jenisTerpilih) ?? pilihanJenis[0]) : undefined
+
   // Saat mencari, cari di seluruh kategori (semua operator) agar hasil tidak tersembunyi di tab lain
   const kataCari = cari.trim().toLowerCase()
   const tampil = useMemo(() => {
     if (kataCari) return produk.filter((p) => `${p.nama} ${p.kode_produk}`.toLowerCase().includes(kataCari))
-    return kelompokAktif?.item ?? []
-  }, [produk, kataCari, kelompokAktif])
+    if (!kelompokAktif) return []
+    if (!jenisAktif) return kelompokAktif.item
+    return kelompokAktif.jenis.find((k) => k.jenis.id === jenisAktif.id)?.item ?? kelompokAktif.item
+  }, [produk, kataCari, kelompokAktif, jenisAktif])
+
+  const pilihOperator = (id: string) => {
+    setOperatorTerpilih(id)
+    setJenisTerpilih(null)
+  }
 
   return (
     <View style={styles.container}>
@@ -117,7 +136,10 @@ export default function ProdukPerKategoriScreen() {
                   accessibilityLabel="Cari produk di kategori ini"
                 />
                 {adaTab && !kataCari && kelompokAktif ? (
-                  <OperatorTabs tab={tab} terpilih={kelompokAktif.operator.id} onPilih={setOperatorTerpilih} />
+                  <OperatorTabs tab={tab} terpilih={kelompokAktif.operator.id} onPilih={pilihOperator} />
+                ) : null}
+                {!kataCari && jenisAktif ? (
+                  <JenisChips pilihan={pilihanJenis} terpilih={jenisAktif.id} onPilih={setJenisTerpilih} />
                 ) : null}
               </View>
             ) : undefined
@@ -144,6 +166,7 @@ export default function ProdukPerKategoriScreen() {
               nama={item.nama}
               kode={item.kode_produk}
               harga={hargaUntukTier(tier, item)}
+              hargaNormal={hargaNormalUntukTier(tier, item)}
               kategori={kategori}
               onPress={() => router.push({ pathname: '/(app)/produk/beli', params: { kode: item.kode_produk } })}
             />

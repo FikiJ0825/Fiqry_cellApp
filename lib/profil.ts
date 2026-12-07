@@ -40,3 +40,22 @@ export function hargaUntukTier(
 ): number {
   return Number(tier === 'master' ? produk.harga_jual_master : produk.harga_jual_biasa)
 }
+
+/**
+ * Harga asli yang dicoret saat produk promo; null bila bukan promo
+ * (kolom kosong, atau tidak lebih tinggi dari harga jual sehingga tidak ada potongan).
+ */
+export function hargaNormalUntukTier(
+  tier: string | null,
+  produk: {
+    harga_jual_biasa: number
+    harga_jual_master: number
+    harga_normal_biasa?: number | null
+    harga_normal_master?: number | null
+  },
+): number | null {
+  const normal = tier === 'master' ? produk.harga_normal_master : produk.harga_normal_biasa
+  if (normal === null || normal === undefined) return null
+  const hargaNormal = Number(normal)
+  return hargaNormal > hargaUntukTier(tier, produk) ? hargaNormal : null
+}

@@ -11,15 +11,17 @@ import EmptyState from '../../../components/ui/EmptyState'
 import IconTile from '../../../components/ui/IconTile'
 import Input from '../../../components/ui/Input'
 import Loading from '../../../components/ui/Loading'
+import LogoOperator from '../../../components/ui/LogoOperator'
 import Screen from '../../../components/ui/Screen'
 import TombolKotak from '../../../components/ui/TombolKotak'
 import PinInput from '../../../components/ui/PinInput'
 import ResultSheet from '../../../components/ui/ResultSheet'
+import { cariOperator } from '../../../constants/operator'
 import { IoniconName, KategoriProduk, TAMPILAN_KATEGORI } from '../../../constants/produk'
 import { FontSize, Radius, Spacing, Font } from '../../../constants/theme'
 import { formatRupiah } from '../../../lib/format'
 import { panggilFungsi } from '../../../lib/functions'
-import { ambilProfilSaya, hargaUntukTier, ProfilSaya } from '../../../lib/profil'
+import { ambilProfilSaya, hargaNormalUntukTier, hargaUntukTier, ProfilSaya } from '../../../lib/profil'
 import { supabase } from '../../../lib/supabase'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
 
@@ -29,6 +31,8 @@ interface ProdukRow {
   kategori: string | null
   harga_jual_biasa: number
   harga_jual_master: number
+  harga_normal_biasa: number | null
+  harga_normal_master: number | null
 }
 
 type HasilTransaksi = { tipe: 'sukses' } | { tipe: 'gagal'; pesan: string }
@@ -76,7 +80,7 @@ export default function BeliScreen() {
         ambilProfilSaya(),
         supabase
           .from('produk')
-          .select('kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master')
+          .select('kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master, harga_normal_biasa, harga_normal_master')
           .eq('kode_produk', kode)
           .eq('aktif', true)
           .eq('tipe', 'prabayar')
@@ -105,6 +109,8 @@ export default function BeliScreen() {
   )
 
   const harga = produk ? hargaUntukTier(profil?.tier ?? null, produk) : 0
+  const hargaNormal = produk ? hargaNormalUntukTier(profil?.tier ?? null, produk) : null
+  const operator = produk ? cariOperator(produk.kategori, produk.nama, produk.kode_produk) : undefined
   const saldoKurang = profil ? profil.saldo < harga : false
   const tujuanValid = /^[A-Za-z0-9]{4,30}$/.test(tujuan)
   const siapKirim = pakaiQris
@@ -193,14 +199,19 @@ export default function BeliScreen() {
       <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Card style={styles.ringkasan}>
           <View style={styles.produkBaris}>
-            <IconTile ikon={tampilan?.ikon ?? 'cube-outline'} warna={tampilan?.warna ?? 'rose'} size={52} />
+            {operator ? (
+              <LogoOperator operator={operator} size={52} />
+            ) : (
+              <IconTile ikon={tampilan?.ikon ?? 'cube-outline'} warna={tampilan?.warna ?? 'rose'} size={52} />
+            )}
             <View style={styles.produkTeks}>
               <Text style={styles.produkNama}>{produk.nama}</Text>
               <Text style={styles.produkKode}>{produk.kode_produk}</Text>
             </View>
           </View>
           <View style={styles.hargaKotak}>
-            <Text style={styles.hargaLabel}>Harga</Text>
+            <Text style={styles.hargaLabel}>{hargaNormal ? 'Harga promo' : 'Harga'}</Text>
+            {hargaNormal ? <Text style={styles.hargaCoret}>{formatRupiah(hargaNormal)}</Text> : null}
             <Text style={styles.hargaBesar}>{formatRupiah(harga)}</Text>
           </View>
           <BarisRincian label="Saldo Anda" nilai={formatRupiah(profil.saldo)} merah={saldoKurang} />
@@ -368,6 +379,13 @@ const buatStyles = (t: Theme) => StyleSheet.create({
     marginVertical: Spacing.xs,
   },
   hargaLabel: { fontFamily: Font.regular, fontSize: FontSize.sm, color: t.colors.textSecondary },
+  hargaCoret: {
+    fontFamily: Font.regular,
+    fontSize: FontSize.sm,
+    color: t.colors.grey,
+    textDecorationLine: 'line-through',
+    marginTop: 2,
+  },
   hargaBesar: { fontFamily: Font.bold, fontSize: FontSize.xxl + 2, color: t.colors.primaryDark, marginTop: 2 },
   barBawah: {
     flexDirection: 'row',

@@ -11,7 +11,7 @@ import ScreenHeader from '../../../components/ui/ScreenHeader'
 import Skeleton from '../../../components/ui/Skeleton'
 import { KATEGORI_PRODUK, TAMPILAN_KATEGORI } from '../../../constants/produk'
 import { FontSize, Radius, Spacing, Font } from '../../../constants/theme'
-import { ambilProfilSaya, hargaUntukTier } from '../../../lib/profil'
+import { ambilProfilSaya, hargaNormalUntukTier, hargaUntukTier } from '../../../lib/profil'
 import { supabase } from '../../../lib/supabase'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
 
@@ -21,6 +21,8 @@ interface ProdukRow {
   kategori: string | null
   harga_jual_biasa: number
   harga_jual_master: number
+  harga_normal_biasa: number | null
+  harga_normal_master: number | null
 }
 
 const MIN_HURUF_CARI = 2
@@ -44,7 +46,7 @@ export default function ProdukKategoriScreen() {
     const [hasil, profil] = await Promise.all([
       supabase
         .from('produk')
-        .select('kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master')
+        .select('kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master, harga_normal_biasa, harga_normal_master')
         .eq('aktif', true)
         .eq('tipe', 'prabayar')
         .order('nama', { ascending: true }),
@@ -142,6 +144,7 @@ export default function ProdukKategoriScreen() {
                     kategori={p.kategori}
                     tampilKategori
                     harga={hargaUntukTier(tier, p)}
+                    hargaNormal={hargaNormalUntukTier(tier, p)}
                     onPress={() => router.push({ pathname: '/(app)/produk/beli', params: { kode: p.kode_produk } })}
                   />
                 ))}
