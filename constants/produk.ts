@@ -7,6 +7,7 @@ import type { PastelNama } from './theme'
 export const KATEGORI_PRODUK = [
   { value: 'pulsa', label: 'Pulsa' },
   { value: 'paket_data', label: 'Paket Data' },
+  { value: 'paket_telpon', label: 'Paket Telpon' },
   { value: 'listrik', label: 'Token Listrik' },
   { value: 'e_wallet', label: 'E-Wallet' },
   { value: 'game', label: 'Game' },
@@ -26,6 +27,7 @@ export type IoniconName = ComponentProps<typeof Ionicons>['name']
 export const TAMPILAN_KATEGORI: Record<KategoriProduk, { ikon: IoniconName | NamaIkonProduk; warna: PastelNama }> = {
   pulsa: { ikon: 'pulsa', warna: 'rose' },
   paket_data: { ikon: 'paket_data', warna: 'sky' },
+  paket_telpon: { ikon: 'paket_telpon', warna: 'peach' },
   listrik: { ikon: 'listrik', warna: 'butter' },
   e_wallet: { ikon: 'e_wallet', warna: 'mint' },
   game: { ikon: 'game', warna: 'lilac' },

@@ -76,6 +76,7 @@ const OPERATOR_SELULER = [BYU, TELKOMSEL, INDOSAT, XL, AXIS, TRI, SMARTFREN]
 const OPERATOR_PER_KATEGORI: Record<string, DefOperator[]> = {
   pulsa: OPERATOR_SELULER,
   paket_data: OPERATOR_SELULER,
+  paket_telpon: OPERATOR_SELULER,
   e_wallet: [
     { id: 'dana', label: 'DANA', kataKunci: ['dana'], logo: require('../assets/operator/dana.png') },
     {
@@ -131,8 +132,11 @@ const JENIS_PER_KATEGORI: Record<string, DefJenis[]> = {
   ],
   paket_data: [
     { id: 'internet', label: 'Internet', kataKunci: ['data', 'internet', 'gb', 'mb', 'kuota'] },
-    { id: 'telepon', label: 'Telepon & SMS', kataKunci: ['telpon', 'telp', 'tlpon', 'tlpn', 'sms', 'menit', 'mnit'] },
     { id: 'lainnya', label: 'Lainnya', kataKunci: [] },
+  ],
+  paket_telpon: [
+    { id: 'reguler', label: 'Reguler', kataKunci: [] },
+    { id: 'zona_luar', label: 'Zona Luar', kataKunci: ['zona luar'] },
   ],
 }
 

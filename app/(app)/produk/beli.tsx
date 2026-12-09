@@ -44,7 +44,7 @@ function bersihkanTujuan(value: string, kategori: string | null): string {
 
 function ikonTujuan(kategori: string | null): IoniconName {
   if (kategori === 'game') return 'game-controller-outline'
-  if (kategori === 'pulsa' || kategori === 'paket_data' || kategori === 'e_wallet') return 'call-outline'
+  if (kategori === 'pulsa' || kategori === 'paket_data' || kategori === 'paket_telpon' || kategori === 'e_wallet') return 'call-outline'
   return 'keypad-outline'
 }
 
