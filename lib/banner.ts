@@ -7,7 +7,7 @@ export interface BannerAktif {
   judul: string
   gambar_url: string
   tampilan: BannerTampilan
-  tipe_aksi: 'produk' | 'url_eksternal' | 'tidak_ada'
+  tipe_aksi: 'produk' | 'url_eksternal' | 'tagihan' | 'tidak_ada'
   target_aksi: string | null
   urutan: number
 }
@@ -31,11 +31,17 @@ export async function ambilBannerAktif(): Promise<BannerAktif[]> {
   return (data ?? []) as BannerAktif[]
 }
 
+/** Layar yang harus dibuka pemanggil setelah banner diketuk */
+export type TujuanBanner =
+  | { pathname: '/(app)/produk/beli'; params: { kode: string } }
+  | { pathname: '/(app)/tagihan'; params: { kode?: string } }
+
 /**
- * Jalankan aksi banner. Mengembalikan kode_produk bila aksinya membuka produk
- * (pemanggil yang melakukan navigasi), atau null bila aksi sudah selesai / tidak ada.
+ * Jalankan aksi banner. Mengembalikan layar tujuan (pemanggil yang melakukan navigasi),
+ * atau null bila aksi sudah selesai / tidak ada.
  */
-export async function jalankanAksiBanner(banner: BannerAktif): Promise<string | null> {
+export async function jalankanAksiBanner(banner: BannerAktif): Promise<TujuanBanner | null> {
+  if (banner.tipe_aksi === 'tagihan') return { pathname: '/(app)/tagihan', params: {} }
   if (!banner.target_aksi) return null
 
   if (banner.tipe_aksi === 'url_eksternal') {
@@ -48,11 +54,14 @@ export async function jalankanAksiBanner(banner: BannerAktif): Promise<string | 
   if (banner.tipe_aksi === 'produk') {
     const { data } = await supabase
       .from('produk')
-      .select('kode_produk')
+      .select('kode_produk, tipe')
       .eq('id', banner.target_aksi)
       .eq('aktif', true)
       .maybeSingle()
-    return data?.kode_produk ?? null
+    if (!data) return null
+    // Produk tagihan tidak bisa dibeli di layar beli: nominalnya harus dicek dulu
+    const params = { kode: data.kode_produk as string }
+    return data.tipe === 'tagihan' ? { pathname: '/(app)/tagihan', params } : { pathname: '/(app)/produk/beli', params }
   }
 
   return null

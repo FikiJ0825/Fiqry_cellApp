@@ -34,7 +34,7 @@ import { sudahOnboarding } from '../../../lib/onboarding'
 import { ambilProfilSaya, ProfilSaya } from '../../../lib/profil'
 import { ambilSemua } from '../../../lib/ambilSemua'
 import { supabase } from '../../../lib/supabase'
-import { ambilProdukTagihan, JenisTagihan, kelompokkanTagihan } from '../../../lib/tagihan'
+import { ambilPelangganTagihan, ambilProdukTagihan, JenisTagihan, kelompokkanTagihan } from '../../../lib/tagihan'
 import { awalHariIniIso, formatWaktu, getStatusIkon, getStatusPastel } from '../../../lib/transaksi'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
 import { useTour, useTourScroll } from '../../../lib/tour/useTour'
@@ -109,6 +109,7 @@ export default function BerandaScreen() {
   const [popup, setPopup] = useState<BannerAktif[]>([])
   const [kategoriAktif, setKategoriAktif] = useState<string[] | null>(null)
   const [jenisTagihan, setJenisTagihan] = useState<JenisTagihan[]>([])
+  const [belumDibayar, setBelumDibayar] = useState(0)
   const [terakhir, setTerakhir] = useState<TransaksiTerakhir[]>([])
   const [namaProduk, setNamaProduk] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
@@ -153,10 +154,11 @@ export default function BerandaScreen() {
       setRingkasan(hasil)
 
       // Bagian opsional: kegagalan memuatnya tidak boleh menutup seluruh Beranda
-      const [banners, kategori, tagihan, transaksi, onboardingSelesai] = await Promise.all([
+      const [banners, kategori, tagihan, pelanggan, transaksi, onboardingSelesai] = await Promise.all([
         ambilBannerAktif().catch(() => null),
         ambilKategoriAktif().catch(() => null),
         ambilProdukTagihan().catch(() => []),
+        ambilPelangganTagihan(profilSaya.id).catch(() => []),
         ambilTransaksiTerakhir(profilSaya.id).catch(() => null),
         sudahOnboarding(profilSaya.id),
       ])
@@ -165,6 +167,9 @@ export default function BerandaScreen() {
       setPopup(banners ? banners.filter((b) => b.tampilan === 'popup') : [])
       setKategoriAktif(kategori)
       setJenisTagihan(kelompokkanTagihan(tagihan))
+      // Produk yang sudah dinonaktifkan tidak ikut diingatkan
+      const kodeAktif = new Set(tagihan.map((p) => p.kode_produk))
+      setBelumDibayar(pelanggan.filter((p) => p.belumBulanIni && kodeAktif.has(p.kode_produk)).length)
       if (transaksi) {
         setTerakhir(transaksi.baris)
         setNamaProduk(transaksi.nama)
@@ -246,8 +251,8 @@ export default function BerandaScreen() {
   }, [tourSiap, profilId, mulaiTertunda, selesaikanTertunda, mulai, mulaiOtomatis])
 
   const onPressBanner = async (banner: BannerAktif) => {
-    const kode = await jalankanAksiBanner(banner)
-    if (kode) router.push({ pathname: '/(app)/produk/beli', params: { kode } })
+    const tujuan = await jalankanAksiBanner(banner)
+    if (tujuan) router.push(tujuan)
   }
 
   if (loading) return <BerandaSkeleton />
@@ -355,6 +360,7 @@ export default function BerandaScreen() {
               jenis={jenisTagihan}
               onPilih={(kategori) => router.push({ pathname: '/(app)/tagihan', params: { kategori } })}
               onSemua={() => router.push('/(app)/tagihan')}
+              belumDibayar={belumDibayar}
             />
           </TourTarget>
         ) : null}

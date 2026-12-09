@@ -265,6 +265,45 @@ Deno.serve(async (req) => {
       );
     }
 
+    // CEGAH PEMBELIAN DOBEL: kalau internet putus setelah saldo terpotong, agen cenderung mengulang.
+    // Pembelian yang sama persis ditolak selama masih berjalan; bila baru saja berhasil, app harus
+    // mengirim ulang dengan `ulangi: true` setelah agen mengonfirmasi.
+    const sejak = (menit: number) => new Date(Date.now() - menit * 60_000).toISOString();
+    const { data: serupa, error: serupaError } = await supabase
+      .from("transaksi")
+      .select("status, dibuat_pada")
+      .eq("agen_id", user.id)
+      .eq("kode_produk", kode_produk)
+      .eq("nomor_tujuan", nomor_tujuan)
+      .in("status", ["pending", "diproses", "berhasil"])
+      .gte("dibuat_pada", sejak(24 * 60));
+    if (serupaError) {
+      console.error("Gagal memeriksa pembelian serupa:", serupaError.message);
+      return new Response(
+        JSON.stringify({ error: "Terjadi kesalahan sistem, saldo tidak dipotong. Coba lagi." }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    if (serupa?.some((t) => t.status !== "berhasil")) {
+      return new Response(
+        JSON.stringify({
+          error: "Pembelian yang sama ke nomor ini masih diproses. Pantau di Riwayat, atau hubungi admin bila terlalu lama.",
+          kode: "MASIH_DIPROSES",
+        }),
+        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const batasBaru = Date.now() - 10 * 60_000;
+    if (body?.ulangi !== true && serupa?.some((t) => new Date(t.dibuat_pada).getTime() >= batasBaru)) {
+      return new Response(
+        JSON.stringify({
+          error: "Produk yang sama ke nomor ini baru saja berhasil. Cek Riwayat sebelum membeli lagi.",
+          kode: "BARU_BERHASIL",
+        }),
+        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     // Klaim cek tagihan (berhasil -> dipakai) sebelum saldo disentuh, supaya satu cek hanya membayar satu transaksi
     const lepaskanCek = async () => {
       if (cekTagihanId) {
@@ -294,9 +333,10 @@ Deno.serve(async (req) => {
 
     if (rpcError || !rpcData) {
       await lepaskanCek();
+      if (rpcError) console.error("potong_saldo_atomic gagal:", rpcError.message);
       return new Response(
-        JSON.stringify({ error: "Saldo tidak mencukupi" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({ error: rpcError ? "Gagal memproses saldo, coba lagi" : "Saldo tidak mencukupi" }),
+        { status: rpcError ? 500 : 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
@@ -346,34 +386,35 @@ Deno.serve(async (req) => {
     const kegagalan = hasilKirim === "terkirim" ? null : hasilKirim;
 
     if (kegagalan) {
-      const direfund = kegagalan === "pasti_tidak_terkirim";
+      let direfund = kegagalan === "pasti_tidak_terkirim";
 
       if (direfund) {
-        await lepaskanCek();
-        const { error: refundError } = await supabase.rpc("refund_saldo", {
-          p_agen_id: user.id,
-          p_jumlah: hargaBerlaku,
+        // Status gagal + saldo kembali dalam satu langkah (migrasi 023)
+        const { error: gagalError } = await supabase.rpc("gagalkan_transaksi", {
+          p_transaksi_id: transaksi.id,
+          p_catatan_admin: "Gagal mengirim ke WA Bridge (saldo dikembalikan)",
         });
-        if (refundError) {
-          console.error(
-            `REFUND GAGAL transaksi ${transaksi.id} (agen ${user.id}, Rp${hargaBerlaku}):`,
-            refundError.message,
-          );
+        if (gagalError) {
+          console.error(`REFUND GAGAL transaksi ${transaksi.id} (agen ${user.id}):`, gagalError.message);
+          direfund = false;
+        } else {
+          await lepaskanCek();
         }
       }
 
       // Tidak pasti -> tetap "diproses" (bukan "gagal" tanpa refund): balasan WA Center yang datang
       // belakangan masih bisa menutupnya, dan bila admin menandai gagal, saldo dikembalikan
       // lewat selesaikan_transaksi_admin. Notifikasi "gagal, saldo dikembalikan" juga tidak menyesatkan.
-      await supabase
-        .from("transaksi")
-        .update({
-          status: direfund ? "gagal" : "diproses",
-          pesan_balasan_mentah: direfund
-            ? "Gagal mengirim ke WA Bridge (saldo dikembalikan)"
-            : "Pengiriman ke WA Bridge tidak pasti (timeout), menunggu balasan / cek manual admin",
-        })
-        .eq("id", transaksi.id);
+      if (!direfund) {
+        await supabase
+          .from("transaksi")
+          .update({
+            status: "diproses",
+            pesan_balasan_mentah: "Pengiriman ke WA Bridge tidak pasti, menunggu balasan / cek manual admin",
+          })
+          .eq("id", transaksi.id)
+          .eq("status", "pending");
+      }
 
       return new Response(
         JSON.stringify({

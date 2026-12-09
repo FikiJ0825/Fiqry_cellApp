@@ -1,6 +1,8 @@
 import { getKategoriLabel, IoniconName, KategoriProduk, TAMPILAN_KATEGORI } from '../constants/produk'
 import type { NamaIkonProduk } from '../components/ui/IkonProduk'
 import type { PastelNama } from '../constants/theme'
+import { ambilSemua } from './ambilSemua'
+import { BayarTagihan, PelangganTagihan, susunPelanggan } from './riwayatTagihan'
 import { supabase } from './supabase'
 
 export interface ProdukTagihan {
@@ -64,4 +66,28 @@ export function kelompokkanTagihan(daftar: ProdukTagihan[]): JenisTagihan[] {
         item,
       }
     })
+}
+
+// Cukup untuk "Bayar lagi" dan pengingat bulanan tanpa memuat seluruh riwayat
+const HARI_RIWAYAT = 100
+
+/** Pelanggan yang pernah dibayar agen ini lewat AdePulsa */
+export async function ambilPelangganTagihan(agenId: string): Promise<PelangganTagihan[]> {
+  const sejak = new Date(Date.now() - HARI_RIWAYAT * 24 * 60 * 60 * 1000).toISOString()
+  const { data, error } = await ambilSemua((dari, sampai) =>
+    supabase
+      .from('transaksi')
+      .select('kode_produk, nomor_tujuan, status, dibuat_pada, cek_tagihan(detail)')
+      .eq('agen_id', agenId)
+      .not('cek_tagihan_id', 'is', null)
+      .gte('dibuat_pada', sejak)
+      .order('dibuat_pada', { ascending: false })
+      .order('id')
+      .range(dari, sampai),
+  )
+  if (error) throw new Error(`Gagal memuat riwayat tagihan: ${error.message}`)
+
+  const baris = (data ?? []) as unknown as (BayarTagihan & { cek_tagihan: { detail: string[] | null } | null })[]
+  // Segmen pertama balasan cek tagihan adalah nama pelanggan
+  return susunPelanggan(baris.map((b) => ({ ...b, nama_pelanggan: b.cek_tagihan?.detail?.[0] ?? null })))
 }

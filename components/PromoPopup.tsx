@@ -59,6 +59,7 @@ interface Props {
 function labelAksi(b: BannerAktif): string | null {
   if (b.tipe_aksi === 'produk') return 'Beli'
   if (b.tipe_aksi === 'url_eksternal') return 'Lihat'
+  if (b.tipe_aksi === 'tagihan') return 'Bayar Tagihan'
   return null
 }
 

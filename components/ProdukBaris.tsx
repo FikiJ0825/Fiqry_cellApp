@@ -13,12 +13,15 @@ import { Theme, useStyles, useTheme } from '../lib/theme'
 interface Props {
   nama: string
   kode: string
-  harga: number
+  /** Kosong = produk tagihan: jumlahnya baru diketahui setelah dicek */
+  harga?: number
   /** Harga asli yang dicoret bila produk sedang promo */
   hargaNormal?: number | null
   kategori?: string | null
   /** Tampilkan nama kategori di bawah nama produk (dipakai di hasil pencarian) */
   tampilKategori?: boolean
+  /** Mengganti baris kecil di bawah nama (mis. jenis tagihan) */
+  keterangan?: string
   onPress: () => void
 }
 
@@ -29,20 +32,22 @@ export default function ProdukBaris({
   hargaNormal,
   kategori,
   tampilKategori = false,
+  keterangan,
   onPress,
 }: Props) {
   const styles = useStyles(buatStyles)
   const { colors } = useTheme()
   const tampilan = kategori ? TAMPILAN_KATEGORI[kategori as KategoriProduk] : undefined
   const operator = cariOperator(kategori, nama, kode)
-  const promo = hargaNormal !== null && hargaNormal !== undefined && hargaNormal > harga
+  const promo = harga !== undefined && hargaNormal !== null && hargaNormal !== undefined && hargaNormal > harga
+  const labelHarga = harga === undefined ? 'Cek tagihan' : formatRupiah(harga)
 
   return (
     <PressScale
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={
-        promo ? `${nama}, promo ${formatRupiah(harga)}, harga normal ${formatRupiah(hargaNormal)}` : `${nama}, ${formatRupiah(harga)}`
+        promo ? `${nama}, promo ${labelHarga}, harga normal ${formatRupiah(hargaNormal)}` : `${nama}, ${labelHarga}`
       }
     >
       <Card style={styles.baris}>
@@ -56,12 +61,12 @@ export default function ProdukBaris({
             {nama}
           </Text>
           <Text style={styles.kode} numberOfLines={1}>
-            {tampilKategori ? `${getKategoriLabel(kategori)} · ${kode}` : kode}
+            {keterangan ?? (tampilKategori ? `${getKategoriLabel(kategori)} · ${kode}` : kode)}
           </Text>
         </View>
         <View style={styles.hargaKolom}>
           {promo ? <Text style={styles.hargaCoret}>{formatRupiah(hargaNormal)}</Text> : null}
-          <Text style={styles.harga}>{formatRupiah(harga)}</Text>
+          <Text style={styles.harga}>{labelHarga}</Text>
         </View>
         <Ionicons name="chevron-forward" size={16} color={colors.grey} />
       </Card>

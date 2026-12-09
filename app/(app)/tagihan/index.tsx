@@ -14,10 +14,11 @@ import ResultSheet from '../../../components/ui/ResultSheet'
 import Screen from '../../../components/ui/Screen'
 import { Font, FontSize, Radius, Spacing } from '../../../constants/theme'
 import { formatRupiah } from '../../../lib/format'
-import { panggilFungsi } from '../../../lib/functions'
+import { panggilFungsi, PESAN_CEK_RIWAYAT } from '../../../lib/functions'
 import { ambilProfilSaya, ProfilSaya } from '../../../lib/profil'
 import { supabase } from '../../../lib/supabase'
-import { ambilProdukTagihan, kelompokkanTagihan, ProdukTagihan } from '../../../lib/tagihan'
+import type { PelangganTagihan } from '../../../lib/riwayatTagihan'
+import { ambilPelangganTagihan, ambilProdukTagihan, kelompokkanTagihan, ProdukTagihan } from '../../../lib/tagihan'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
 
 interface CekTagihan {
@@ -43,6 +44,8 @@ type HasilBayar = { tipe: 'gagal'; pesan: string; cekUlang: boolean }
 // Balasan WA Center biasanya datang dalam hitungan detik; server menutup cek yang menggantung setelah 120 detik
 const JEDA_POLLING_MS = 2000
 const BATAS_TUNGGU_MS = 90_000
+// "Bayar lagi" diringkas supaya grid jenis tagihan tetap terlihat
+const BATAS_BAYAR_LAGI = 3
 
 function bersihkanId(value: string): string {
   return value.replace(/[^A-Za-z0-9]/g, '')
@@ -65,6 +68,8 @@ export default function TagihanScreen() {
 
   const [produk, setProduk] = useState<ProdukTagihan | null>(null)
   const [jenisId, setJenisId] = useState<string | null>(null)
+  const [pelanggan, setPelanggan] = useState<PelangganTagihan[]>([])
+  const [semuaPelanggan, setSemuaPelanggan] = useState(false)
   const [idPelanggan, setIdPelanggan] = useState('')
   const [tahap, setTahap] = useState<Tahap>({ nama: 'pilih' })
   const [mengirimCek, setMengirimCek] = useState(false)
@@ -84,6 +89,8 @@ export default function TagihanScreen() {
       ])
       setProfil(profilSaya)
       setDaftar(produkTagihan)
+      // Riwayat hanya pelengkap: kegagalannya tidak boleh menutup pembayaran
+      setPelanggan(await ambilPelangganTagihan(profilSaya.id).catch(() => []))
       setPunyaPin(hasilPin.data === true)
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Terjadi kesalahan, silakan coba lagi')
@@ -135,9 +142,9 @@ export default function TagihanScreen() {
 
   const kelompok = useMemo(() => kelompokkanTagihan(daftar), [daftar])
 
-  const pilihProduk = useCallback((p: ProdukTagihan) => {
+  const pilihProduk = useCallback((p: ProdukTagihan, id = '') => {
     setProduk(p)
-    setIdPelanggan('')
+    setIdPelanggan(id)
     setTahap({ nama: 'isi' })
   }, [])
 
@@ -198,7 +205,7 @@ export default function TagihanScreen() {
       if (respons.kode === 'PIN_BELUM_ADA') setPunyaPin(false)
       setHasilBayar({
         tipe: 'gagal',
-        pesan: respons.error ?? 'Pembayaran belum berhasil',
+        pesan: respons.kode === 'JARINGAN' ? PESAN_CEK_RIWAYAT : respons.error ?? 'Pembayaran belum berhasil',
         cekUlang: respons.kode === 'cek_tidak_valid',
       })
       return
@@ -238,6 +245,13 @@ export default function TagihanScreen() {
 
   const jenisProduk = kelompok.find((j) => j.item.some((p) => p.kode_produk === produk?.kode_produk))
   const jenisDibuka = kelompok.find((j) => j.id === jenisId)
+  // Hanya pelanggan yang produknya masih aktif
+  const bayarLagi = pelanggan.flatMap((c) => {
+    const p = daftar.find((d) => d.kode_produk === c.kode_produk)
+    const jenis = kelompok.find((j) => j.item.some((d) => d.kode_produk === c.kode_produk))
+    return p && jenis ? [{ ...c, produk: p, jenis }] : []
+  })
+  const pelangganProduk = bayarLagi.filter((c) => c.kode_produk === produk?.kode_produk).slice(0, BATAS_BAYAR_LAGI)
   const cekHasil = tahap.nama === 'hasil' ? tahap.cek : null
   const total = cekHasil?.total ?? 0
   const saldoKurang = cekHasil ? profil.saldo < total : false
@@ -278,6 +292,43 @@ export default function TagihanScreen() {
               </View>
             ) : (
               <>
+                {bayarLagi.length > 0 ? (
+                  <View style={styles.kelompok}>
+                    <View style={styles.kelompokKepala}>
+                      <Text style={styles.kelompokJudul}>Bayar lagi</Text>
+                      {bayarLagi.length > BATAS_BAYAR_LAGI ? (
+                        <Pressable accessibilityRole="button" onPress={() => setSemuaPelanggan((v) => !v)} hitSlop={8}>
+                          <Text style={styles.ganti}>{semuaPelanggan ? 'Ringkas' : `Semua (${bayarLagi.length})`}</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    {(semuaPelanggan ? bayarLagi : bayarLagi.slice(0, BATAS_BAYAR_LAGI)).map((c) => (
+                      <Pressable
+                        key={c.kunci}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Bayar lagi ${c.produk.nama} ${c.nama ?? c.id_pelanggan}`}
+                        onPress={() => pilihProduk(c.produk, c.id_pelanggan)}
+                      >
+                        {({ pressed }) => (
+                          <Card style={[styles.baris, pressed && styles.tekan]}>
+                            <IkonTagihan jenis={c.jenis} />
+                            <View style={styles.barisTeks}>
+                              <Text style={styles.barisNama} numberOfLines={1}>
+                                {c.nama ?? c.id_pelanggan}
+                              </Text>
+                              <Text style={styles.barisKode} numberOfLines={1}>
+                                {c.produk.nama} · {c.id_pelanggan}
+                              </Text>
+                              {c.belumBulanIni ? <Text style={styles.belum}>Belum dibayar bulan ini</Text> : null}
+                            </View>
+                            <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+                          </Card>
+                        )}
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
+
                 <Text style={styles.petunjuk}>Pilih jenis tagihan yang ingin dibayar.</Text>
                 <View style={styles.grid}>
                   {kelompok.map((j) => (
@@ -341,6 +392,32 @@ export default function TagihanScreen() {
                 editable={tahap.nama !== 'menunggu' && !membayar}
                 wadah={styles.field}
               />
+
+              {tahap.nama === 'isi' && idPelanggan === '' && pelangganProduk.length > 0 ? (
+                <View style={styles.kelompok}>
+                  <Text style={styles.petunjuk}>Pelanggan sebelumnya</Text>
+                  {pelangganProduk.map((c) => (
+                    <Pressable
+                      key={c.kunci}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Pakai ID ${c.id_pelanggan}`}
+                      onPress={() => setIdPelanggan(c.id_pelanggan)}
+                    >
+                      {({ pressed }) => (
+                        <Card style={[styles.baris, pressed && styles.tekan]}>
+                          <View style={styles.barisTeks}>
+                            <Text style={styles.barisNama} numberOfLines={1}>
+                              {c.nama ?? c.id_pelanggan}
+                            </Text>
+                            <Text style={styles.barisKode}>{c.id_pelanggan}</Text>
+                          </View>
+                          <Ionicons name="arrow-up-circle-outline" size={20} color={colors.primary} />
+                        </Card>
+                      )}
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
 
               {tahap.nama === 'menunggu' ? (
                 <Card style={styles.status}>
@@ -484,6 +561,7 @@ const buatStyles = (t: Theme) => StyleSheet.create({
   barisNama: { fontFamily: Font.semibold, fontSize: FontSize.md, color: t.colors.textPrimary },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md },
   kotakWrap: { width: '30.5%' },
+  belum: { fontFamily: Font.semibold, fontSize: FontSize.xs, color: t.pastel.butter.teks, marginTop: 2 },
   kotak: { alignItems: 'center', gap: Spacing.sm, paddingHorizontal: Spacing.xs },
   kotakLabel: { fontFamily: Font.semibold, fontSize: FontSize.sm, color: t.colors.textPrimary, textAlign: 'center' },
   barisKode: { fontFamily: Font.regular, fontSize: FontSize.xs, color: t.colors.textSecondary, marginTop: 2 },

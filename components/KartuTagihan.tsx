@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons'
 import { StyleSheet, Text, View } from 'react-native'
-import { Font, FontSize, Spacing } from '../constants/theme'
+import { Font, FontSize, Radius, Spacing } from '../constants/theme'
 import type { JenisTagihan } from '../lib/tagihan'
 import { Theme, useStyles, useTheme } from '../lib/theme'
 import IkonTagihan from './IkonTagihan'
@@ -15,12 +15,14 @@ interface Props {
   jenis: JenisTagihan[]
   onPilih: (jenisId: string) => void
   onSemua: () => void
+  /** Jumlah pelanggan yang belum dibayar bulan ini; 0 = tanpa pengingat */
+  belumDibayar?: number
 }
 
 /** Kartu layanan unggulan "Bayar Tagihan" */
-export default function KartuTagihan({ jenis, onPilih, onSemua }: Props) {
+export default function KartuTagihan({ jenis, onPilih, onSemua, belumDibayar = 0 }: Props) {
   const styles = useStyles(buatStyles)
-  const { colors } = useTheme()
+  const { colors, pastel } = useTheme()
   const perluSemua = jenis.length > SLOT
   const tampil = perluSemua ? jenis.slice(0, SLOT - 1) : jenis
 
@@ -56,6 +58,19 @@ export default function KartuTagihan({ jenis, onPilih, onSemua }: Props) {
           </PressScale>
         ) : null}
       </View>
+
+      {belumDibayar > 0 ? (
+        <PressScale
+          style={styles.pengingat}
+          onPress={onSemua}
+          accessibilityRole="button"
+          accessibilityLabel={`${belumDibayar} tagihan belum dibayar bulan ini`}
+        >
+          <Ionicons name="time-outline" size={18} color={pastel.butter.fg} />
+          <Text style={styles.pengingatTeks}>{belumDibayar} tagihan belum dibayar bulan ini</Text>
+          <Ionicons name="chevron-forward" size={16} color={pastel.butter.fg} />
+        </PressScale>
+      ) : null}
     </Card>
   )
 }
@@ -67,6 +82,15 @@ const buatStyles = (t: Theme) => StyleSheet.create({
   judul: { fontFamily: Font.bold, fontSize: FontSize.lg, color: t.colors.textPrimary },
   sub: { fontFamily: Font.regular, fontSize: FontSize.xs, color: t.colors.textSecondary, marginTop: 2 },
   baris: { flexDirection: 'row' },
+  pengingat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: t.pastel.butter.bg,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+  },
+  pengingatTeks: { flex: 1, fontFamily: Font.semibold, fontSize: FontSize.sm, color: t.pastel.butter.teks },
   item: { width: '25%', alignItems: 'center', gap: Spacing.xs },
   label: { fontFamily: Font.medium, fontSize: FontSize.xs, color: t.colors.textPrimary, textAlign: 'center' },
 })

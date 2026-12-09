@@ -31,7 +31,7 @@ import { Theme, useStyles, useTheme } from '../../../../lib/theme'
 
 const BUCKET_NAME = 'banner-promo'
 
-type BannerTipeAksi = 'produk' | 'url_eksternal' | 'tidak_ada'
+type BannerTipeAksi = 'produk' | 'url_eksternal' | 'tagihan' | 'tidak_ada'
 
 interface BannerPromoRow {
   id: string
@@ -60,6 +60,7 @@ const TAMPILAN_OPTIONS: { value: BannerTampilan; label: string }[] = [
 const TIPE_AKSI_OPTIONS: { value: BannerTipeAksi; label: string }[] = [
   { value: 'produk', label: 'Produk' },
   { value: 'url_eksternal', label: 'URL Eksternal' },
+  { value: 'tagihan', label: 'Tagihan' },
   { value: 'tidak_ada', label: 'Tidak Ada' },
 ]
 
@@ -540,7 +541,7 @@ export default function BannerFormScreen() {
       }
 
       const resolvedTarget =
-        tipeAksi === 'tidak_ada'
+        tipeAksi === 'tidak_ada' || tipeAksi === 'tagihan'
           ? null
           : tipeAksi === 'url_eksternal'
             ? urlEksternal.trim()

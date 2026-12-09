@@ -3,7 +3,7 @@ import { supabase } from './supabase'
 export interface HasilFungsi<T> {
   data: T | null
   error: string | null
-  /** Kode khusus dari server, mis. PIN_SALAH / PIN_BELUM_ADA / PIN_TERKUNCI */
+  /** Kode khusus dari server (mis. PIN_SALAH, BARU_BERHASIL), atau JARINGAN bila koneksi terputus */
   kode: string | null
 }
 
@@ -23,6 +23,8 @@ export async function panggilFungsi<T = unknown>(
 
   let pesan = 'Terjadi kesalahan, silakan coba lagi'
   let kode: string | null = null
+  // Permintaan tidak sampai / jawaban tidak diterima: server MUNGKIN sudah memprosesnya
+  if (error.name === 'FunctionsFetchError') kode = 'JARINGAN'
 
   // Jangan pakai `instanceof Response`: di React Native kelas Response bisa berbeda dari yang
   // dipakai supabase-js, sehingga pesan asli server tidak pernah terbaca.
@@ -43,3 +45,7 @@ export async function panggilFungsi<T = unknown>(
 
   return { data: null, error: pesan, kode }
 }
+
+/** Pesan untuk pembelian yang jawabannya tidak sampai (kode JARINGAN) */
+export const PESAN_CEK_RIWAYAT =
+  'Koneksi terputus, jadi hasilnya belum diketahui. Cek menu Riwayat dulu sebelum mengulang, supaya tidak terbayar dua kali.'

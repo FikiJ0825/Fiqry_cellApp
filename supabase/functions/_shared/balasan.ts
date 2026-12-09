@@ -45,7 +45,8 @@ const BATAS_CATATAN = 200;
 export function bersihkanTeks(teks: string): string {
   return teks
     .replace(/<[^>]*>/g, " ")
-    .replace(/\b[HS]\s*=\s*[\d.,]+/gi, " ")
+    .replace(/\(?\s*\bawal\b[^()]*?\bakhir\b\s*[\d.,]+\s*\)?/gi, " ")
+    .replace(/\b(hrg|[HS])\s*=\s*[\d.,]+/gi, " ")
     .replace(/\b(sisa\s+)?saldo(\s+(saat\s+ini|anda))?\s*:?\s*(rp\.?\s*)?[\d.,]+/gi, " ")
     .replace(/\brp\.?\s*[\d.,]+/gi, " ")
     .replace(/\s+/g, " ")
@@ -66,10 +67,11 @@ function catatanGagal(sisaTeks: string): string {
 }
 
 // Tujuan boleh huruf+angka karena create-transaction mengizinkan ID game, bukan hanya nomor HP.
-// Penanda urutan "KODE.2.TUJUAN" (transaksi ganda) opsional.
-// Contoh: "TSEL10.081234567890.SUCCESS.150000", "5.2.085241.GAGAL.150000"
+// Penanda urutan "KODE.2.TUJUAN" (transaksi ganda) dan harga modal "Hrg=…" opsional.
+// Contoh asli: "S10.081234567890.Hrg=10500 SUKSES SN: 0412….(Awal … Akhir …)"
+// Format lama: "TSEL10.081234567890.SUCCESS.150000", "5.2.085241.GAGAL.150000"
 const POLA_STATUS =
-  /^(\w+)\.(?:\d{1,2}\.)?([A-Za-z0-9]+)\.(SUCCESS|SUKSES|BERHASIL|GAGAL|FAILED|FAIL|BATAL|REJECT)\b/i;
+  /^\s*(\w+)\.(?:\d{1,2}\.)?([A-Za-z0-9]+)(?:\.|\s)\s*(?:Hrg\s*=\s*[\d.,]+[\s.,]*)?(SUCCESS|SUKSES|BERHASIL|GAGAL|FAILED|FAIL|BATAL|REJECT)\b/i;
 // Balasan H2H dari provider yang diteruskan JW: "RFM<PJI3290880>SN: 0432… H=10128 S=6848389"
 const POLA_SN = /\bSN\s*[:=]\s*([A-Za-z0-9-]{6,})/i;
 // Perkiraan format gagal H2H ("RFM<ID> … GAGAL …"); disetel ulang dari teks asli di wa_log
@@ -156,6 +158,20 @@ export function parseBalasan(teks: string): HasilBalasan {
   }
 
   return { tipe: "tidak_dikenal" };
+}
+
+/**
+ * Pilih transaksi yang dijawab sebuah balasan. `kandidat` = transaksi berjalan yang cocok dengan isi balasan,
+ * urut dari yang tertua.
+ * - Balasan menyebut nomor tujuan: ambil yang tertua (FIFO).
+ * - Balasan tanpa nomor tujuan: "berhasil" tidak pernah ditebak (SN bisa menempel ke pembeli lain);
+ *   gagal/duplikat hanya diterapkan bila kandidatnya tepat satu.
+ * Null = biarkan transaksinya berjalan sampai dicek admin.
+ */
+export function pilihSasaran<T>(hasil: HasilBalasan, kandidat: T[]): T | null {
+  if (hasil.nomor_tujuan) return kandidat[0] ?? null;
+  if (hasil.tipe === "berhasil") return null;
+  return kandidat.length === 1 ? kandidat[0] : null;
 }
 
 // =====================

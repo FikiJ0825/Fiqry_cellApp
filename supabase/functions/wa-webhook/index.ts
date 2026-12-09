@@ -8,6 +8,7 @@ import {
   MAKS_FORMAT_KE,
   parseBalasan,
   parseBalasanCek,
+  pilihSasaran,
   susunPesanRequest,
   susunPesanTersimpan,
 } from "../_shared/balasan.ts";
@@ -54,25 +55,6 @@ function samaWaktuKonstan(a: string, b: string): boolean {
   return beda === 0;
 }
 
-// Refund pakai saldo_sebelum - saldo_sesudah yang sudah tercatat di transaksi (lebih akurat daripada
-// query ulang harga produk, karena harga bisa saja sudah berubah di tabel produk sejak transaksi dibuat)
-async function refundTransaksi(supabase: Klien, transaksi: TransaksiBerjalan): Promise<void> {
-  const jumlahRefund = transaksi.saldo_sebelum - transaksi.saldo_sesudah;
-  if (jumlahRefund <= 0) return;
-
-  const { error: refundError } = await supabase.rpc("refund_saldo", {
-    p_agen_id: transaksi.agen_id,
-    p_jumlah: jumlahRefund,
-  });
-  if (refundError) {
-    // Status sudah "gagal" tapi saldo belum kembali — harus ditindak manual oleh admin
-    console.error(
-      `REFUND GAGAL transaksi ${transaksi.id} (agen ${transaksi.agen_id}, Rp${jumlahRefund}):`,
-      refundError.message,
-    );
-  }
-}
-
 // SN dan catatan untuk agen disimpan di langkah terpisah dan best-effort: kolomnya baru ada setelah
 // migrasi 010, dan kegagalan di sini tidak boleh membatalkan perubahan status atau refund.
 async function simpanDetail(
@@ -89,31 +71,39 @@ async function simpanDetail(
   if (error) console.error(`Gagal menyimpan sn/catatan transaksi ${transaksiId}:`, error.message);
 }
 
-// Tutup transaksi yang masih berjalan sebagai gagal. Guard status membuat ini hanya berlaku sekali.
+// Tutup transaksi yang masih berjalan sebagai gagal dan kembalikan saldonya dalam satu langkah database
+// (migrasi 023), jadi tidak mungkin berstatus gagal tetapi saldo belum kembali. Guard status di fungsi itu
+// membuatnya hanya berlaku sekali. Error dilempar supaya webhook menjawab 500 dan bridge mengirim ulang.
 async function gagalkanTransaksi(
   supabase: Klien,
   transaksi: TransaksiBerjalan,
-  opsi: { catatan: string; refund: boolean; catatanAdmin?: string },
+  opsi: { catatan: string; catatanAdmin?: string },
 ): Promise<boolean> {
-  const { data: diupdate, error } = await supabase
-    .from("transaksi")
-    .update({
-      status: "gagal",
-      ...(opsi.catatanAdmin ? { pesan_balasan_mentah: opsi.catatanAdmin } : {}),
-    })
-    .eq("id", transaksi.id)
-    .in("status", ["pending", "diproses"])
-    .select("id");
+  const { data, error } = await supabase.rpc("gagalkan_transaksi", {
+    p_transaksi_id: transaksi.id,
+    p_catatan_admin: opsi.catatanAdmin ?? null,
+  });
+  if (error) throw new Error(`Gagal menggagalkan transaksi ${transaksi.id}: ${error.message}`);
+  if (data !== true) return false;
 
-  if (error) {
-    console.error("Gagal menggagalkan transaksi:", error.message);
-    return false;
-  }
-  if (!diupdate || diupdate.length === 0) return false;
-
-  if (opsi.refund) await refundTransaksi(supabase, transaksi);
   await simpanDetail(supabase, transaksi.id, { catatan: opsi.catatan });
   return true;
+}
+
+// Cek tagihan juga memakai PIN master, jadi balasan gagal tanpa nomor bisa saja jawaban atas cek yang menunggu
+async function adaCekMenunggu(supabase: Klien): Promise<boolean> {
+  const { count, error } = await supabase
+    .from("cek_tagihan")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "menunggu")
+    .gte("dibuat_pada", sejakBatasCek());
+  if (error) throw new Error(`Gagal membaca cek tagihan: ${error.message}`);
+  return (count ?? 0) > 0;
+}
+
+async function kodeProdukTagihan(supabase: Klien): Promise<string[]> {
+  const { data } = await supabase.from("produk").select("kode_produk").eq("tipe", "tagihan");
+  return (data ?? []).map((p: { kode_produk: string }) => p.kode_produk);
 }
 
 // JW menolak karena produk + tujuan sama sudah pernah dibeli hari ini. Kirim ulang dengan format
@@ -124,12 +114,12 @@ async function tanganiDuplikat(supabase: Klien, hasil: HasilBalasan): Promise<Re
     .select("id, agen_id, kode_produk, nomor_tujuan, saldo_sebelum, saldo_sesudah, pesan_request")
     .eq("status", "pending")
     .order("dibuat_pada", { ascending: true })
-    .limit(1);
+    .limit(2);
   if (hasil.kode_produk) query = query.eq("kode_produk", hasil.kode_produk);
   if (hasil.nomor_tujuan) query = query.eq("nomor_tujuan", hasil.nomor_tujuan);
 
-  const { data, error } = await query.maybeSingle();
-  const transaksi = data as TransaksiBerjalan | null;
+  const { data, error } = await query;
+  const transaksi = pilihSasaran(hasil, (data ?? []) as TransaksiBerjalan[]);
   if (error || !transaksi) {
     return balas({ pesan: "Tidak ada transaksi pending yang cocok dengan balasan duplikat" });
   }
@@ -138,7 +128,6 @@ async function tanganiDuplikat(supabase: Klien, hasil: HasilBalasan): Promise<Re
   if (keBaru > MAKS_FORMAT_KE) {
     await gagalkanTransaksi(supabase, transaksi, {
       catatan: CATATAN.gandaTerlaluBanyak,
-      refund: true,
       catatanAdmin: `Duplikat di JW melebihi format ke-${MAKS_FORMAT_KE} (saldo dikembalikan)`,
     });
     return balas({ pesan: `Transaksi ${transaksi.id} digagalkan: duplikat melebihi batas` });
@@ -147,7 +136,7 @@ async function tanganiDuplikat(supabase: Klien, hasil: HasilBalasan): Promise<Re
   const pinMaster = Deno.env.get("PIN_MASTER");
   if (!pinMaster) {
     console.error("Env PIN_MASTER belum diatur, tidak bisa kirim ulang format transaksi ganda");
-    await gagalkanTransaksi(supabase, transaksi, { catatan: CATATAN.internal, refund: true });
+    await gagalkanTransaksi(supabase, transaksi, { catatan: CATATAN.internal });
     return balas({ pesan: "PIN_MASTER belum diatur, transaksi digagalkan" });
   }
 
@@ -177,15 +166,21 @@ async function tanganiDuplikat(supabase: Klien, hasil: HasilBalasan): Promise<Re
     return balas({ pesan: `Transaksi ${transaksi.id} dikirim ulang dengan format ke-${keBaru}` });
   }
 
-  const refund = hasilKirim === "pasti_tidak_terkirim";
-  await gagalkanTransaksi(supabase, transaksi, {
-    catatan: CATATAN.internal,
-    refund,
-    catatanAdmin: refund
-      ? "Gagal kirim ulang format transaksi ganda ke WA Bridge (saldo dikembalikan)"
-      : "Kirim ulang format transaksi ganda tidak pasti, cek manual",
-  });
-  return balas({ pesan: `Transaksi ${transaksi.id} digagalkan: kirim ulang ${hasilKirim}` });
+  if (hasilKirim === "pasti_tidak_terkirim") {
+    await gagalkanTransaksi(supabase, transaksi, {
+      catatan: CATATAN.internal,
+      catatanAdmin: "Gagal kirim ulang format transaksi ganda ke WA Bridge (saldo dikembalikan)",
+    });
+    return balas({ pesan: `Transaksi ${transaksi.id} digagalkan: kirim ulang tidak terkirim` });
+  }
+
+  // Pesan mungkin sudah sampai: jangan ditutup, supaya balasan susulan atau admin masih bisa menyelesaikan
+  await supabase
+    .from("transaksi")
+    .update({ status: "diproses", pesan_balasan_mentah: "Kirim ulang format transaksi ganda tidak pasti, cek manual" })
+    .eq("id", transaksi.id)
+    .eq("status", "pending");
+  return balas({ pesan: `Transaksi ${transaksi.id} menunggu: kirim ulang tidak pasti` });
 }
 
 // =====================
@@ -250,14 +245,15 @@ async function tanganiGagalTagihan(supabase: Klien, hasil: HasilBalasan): Promis
     .eq("status", "menunggu")
     .gte("dibuat_pada", sejakBatasCek())
     .order("dibuat_pada", { ascending: true })
-    .limit(1);
+    .limit(2);
   if (hasil.nomor_tujuan) qCek = qCek.eq("id_pelanggan", hasil.nomor_tujuan);
-  const { data: cek } = await qCek.maybeSingle();
+  const { data: daftarCek } = await qCek;
+  const cek = daftarCek?.[0] ?? null;
 
-  const { data: produkTagihan } = await supabase.from("produk").select("kode_produk").eq("tipe", "tagihan");
-  const kodeTagihan = (produkTagihan ?? []).map((p: { kode_produk: string }) => p.kode_produk);
+  const kodeTagihan = await kodeProdukTagihan(supabase);
 
-  let transaksi: (TransaksiBerjalan & { dibuat_pada: string }) | null = null;
+  type TransaksiTagihan = TransaksiBerjalan & { dibuat_pada: string };
+  let daftarTrx: TransaksiTagihan[] = [];
   if (kodeTagihan.length > 0) {
     let qTrx = supabase
       .from("transaksi")
@@ -265,19 +261,25 @@ async function tanganiGagalTagihan(supabase: Klien, hasil: HasilBalasan): Promis
       .in("status", ["pending", "diproses"])
       .in("kode_produk", kodeTagihan)
       .order("dibuat_pada", { ascending: true })
-      .limit(1);
+      .limit(2);
     if (hasil.nomor_tujuan) qTrx = qTrx.eq("nomor_tujuan", hasil.nomor_tujuan);
-    const { data } = await qTrx.maybeSingle();
-    transaksi = data as (TransaksiBerjalan & { dibuat_pada: string }) | null;
+    const { data } = await qTrx;
+    daftarTrx = (data ?? []) as TransaksiTagihan[];
   }
+  const transaksi = daftarTrx[0] ?? null;
 
   if (!cek && !transaksi) return balas({ pesan: "Tidak ada cek atau transaksi tagihan yang cocok" });
+
+  // Tanpa ID pelanggan di teks, jangan menebak bila yang menunggu lebih dari satu
+  if (!hasil.nomor_tujuan && (daftarCek?.length ?? 0) + daftarTrx.length > 1) {
+    console.warn("Balasan gagal tagihan tanpa ID pelanggan, dibiarkan untuk dicek admin");
+    return balas({ pesan: "Balasan tanpa ID pelanggan, lebih dari satu yang menunggu: cek manual" });
+  }
 
   const pilihTransaksi = transaksi && (!cek || transaksi.dibuat_pada <= cek.dibuat_pada);
   if (pilihTransaksi && transaksi) {
     const ditutup = await gagalkanTransaksi(supabase, transaksi, {
       catatan: hasil.catatan ?? CATATAN.gagalUmum,
-      refund: true,
     });
     return balas({ pesan: ditutup ? `Transaksi tagihan ${transaksi.id} digagalkan` : "Transaksi sudah ditangani" });
   }
@@ -362,8 +364,7 @@ Deno.serve(async (req) => {
       hasil.tipe === "diproses" ? "diproses" : "gagal";
 
     // 3. MATCHING KE TRANSAKSI YANG MASIH BERJALAN
-    // Strategi FIFO: ambil transaksi tertua dengan kode_produk + nomor_tujuan yang cocok
-    // (balasan H2H dengan SN tidak memuat keduanya, jadi memakai transaksi tertua yang berjalan).
+    // Aturan pemilihan ada di pilihSasaran(): tanpa nomor tujuan, balasan sukses tidak pernah ditebak.
     // - balasan "diproses" hanya boleh menggeser transaksi yang masih pending
     // - balasan final (berhasil/gagal) boleh menutup pending maupun diproses
     //   (sebelumnya transaksi yang sudah "diproses" tidak pernah bisa selesai)
@@ -374,23 +375,44 @@ Deno.serve(async (req) => {
       .select("id, agen_id, kode_produk, nomor_tujuan, saldo_sebelum, saldo_sesudah, status")
       .in("status", statusBisaDiubah)
       .order("dibuat_pada", { ascending: true })
-      .limit(1);
+      .limit(2);
 
     if (hasil.kode_produk) query = query.eq("kode_produk", hasil.kode_produk);
     if (hasil.nomor_tujuan) query = query.eq("nomor_tujuan", hasil.nomor_tujuan);
-
-    const { data, error: transaksiError } = await query.maybeSingle();
-    const transaksi = data as TransaksiBerjalan | null;
-
-    if (transaksiError || !transaksi) {
-      // Tidak ada transaksi yang cocok — mungkin sudah final atau salah parse
-      return balas({ pesan: "Tidak ada transaksi berjalan yang cocok" });
+    // Balasan "REF:…" (nomor tanpa kode produk) hanya untuk tagihan, jangan menutup token prabayar
+    if (hasil.nomor_tujuan && !hasil.kode_produk) {
+      query = query.in("kode_produk", await kodeProdukTagihan(supabase));
     }
 
-    // 4. UPDATE STATUS TRANSAKSI (idempotent)
+    const { data, error: transaksiError } = await query;
+    if (transaksiError) {
+      console.error("Gagal mencari transaksi:", transaksiError.message);
+      return balas({ error: "Gagal mencari transaksi" }, 500);
+    }
+
+    let transaksi = pilihSasaran(hasil, (data ?? []) as TransaksiBerjalan[]);
+    if (transaksi && !hasil.nomor_tujuan && await adaCekMenunggu(supabase)) transaksi = null;
+
+    if (!transaksi) {
+      // Tidak ada yang cocok, atau terlalu ambigu: pesan aslinya tersimpan di wa_log untuk dicek admin
+      console.warn(`Balasan ${hasil.tipe} tidak diterapkan ke transaksi mana pun`);
+      return balas({ pesan: "Tidak ada transaksi berjalan yang bisa dipastikan cocok" });
+    }
+
+    // 4. GAGAL: ubah status + refund dalam satu langkah
+    if (statusBaru === "gagal") {
+      const ditutup = await gagalkanTransaksi(supabase, transaksi, { catatan: hasil.catatan ?? CATATAN.gagalUmum });
+      return balas({
+        pesan: ditutup
+          ? `Transaksi ${transaksi.id} diupdate menjadi gagal`
+          : "Transaksi sudah diproses oleh balasan lain, diabaikan",
+      });
+    }
+
+    // 5. BERHASIL / DIPROSES (idempotent)
     // Guard .in("status", ...) membuat update hanya berlaku sekali: kalau balasan yang sama
     // datang dua kali / dua request balapan, yang kedua mendapat 0 baris dan berhenti di sini,
-    // sehingga refund dan bonus tidak terpanggil dua kali.
+    // sehingga bonus tidak terpanggil dua kali.
     const { data: diupdate, error: updateError } = await supabase
       .from("transaksi")
       .update({ status: statusBaru })
@@ -407,16 +429,9 @@ Deno.serve(async (req) => {
       return balas({ pesan: "Transaksi sudah diproses oleh balasan lain, diabaikan" });
     }
 
-    // 4A. SN + catatan untuk halaman Detail Transaksi di app
+    // SN + catatan untuk halaman Detail Transaksi di app. Progres referral (naik Master) & bonus harian
+    // dihitung trigger trg_transaksi_berhasil_upd (migrasi 018) bersama perubahan status di atas.
     await simpanDetail(supabase, transaksi.id, { sn: hasil.sn, catatan: hasil.catatan });
-
-    // 4B. Progres referral (naik Master) & bonus harian dihitung trigger trg_transaksi_berhasil_upd
-    //     (migrasi 018) dalam transaksi database yang sama dengan perubahan status di atas.
-
-    // 5. KALAU GAGAL → REFUND SALDO AGEN
-    if (statusBaru === "gagal") {
-      await refundTransaksi(supabase, transaksi);
-    }
 
     return balas({ pesan: `Transaksi ${transaksi.id} diupdate menjadi ${statusBaru}` });
 

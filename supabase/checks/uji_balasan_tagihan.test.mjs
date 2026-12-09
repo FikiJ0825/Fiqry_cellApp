@@ -8,6 +8,7 @@ import {
   hitungTotalTagihan,
   parseBalasan,
   parseBalasanCek,
+  pilihSasaran,
   susunPesanCek,
   susunPesanRequest,
 } from "../functions/_shared/balasan.ts";
@@ -70,4 +71,57 @@ test("balasan lama tetap dikenali dan tidak tertukar dengan gagal tagihan", () =
   assert.equal(parseBalasan("Maaf kode PIN Anda salah. Mohon periksa").tagihan, undefined);
   assert.equal(parseBalasan("Maaf No HP Anda belum terdaftar. Transaksi tidak dapat diproses.").tagihan, undefined);
   assert.equal(parseBalasan("Saldo Rp.150000").tipe, "tidak_dikenal");
+});
+
+// Format asli JW Administrasi (nomor disamarkan): KODE.TUJUAN.Hrg=… STATUS
+const SUKSES_ASLI = "S10.081200000000.Hrg=10500 SUKSES SN: 0412345678901.(Awal 100000 Akhir 89500)";
+
+test("balasan sukses asli terbaca produk, nomor, dan SN", () => {
+  const hasil = parseBalasan(SUKSES_ASLI);
+  assert.equal(hasil.tipe, "berhasil");
+  assert.equal(hasil.kode_produk, "S10");
+  assert.equal(hasil.nomor_tujuan, "081200000000");
+  assert.equal(hasil.sn, "0412345678901");
+  assert.equal(parseBalasanCek(SUKSES_ASLI), null);
+});
+
+test("token PLN: SN panjang berisi garis miring tidak dikira balasan cek", () => {
+  const teks =
+    "PL50.14000000000.Hrg=50500 SUKSES SN: 4936-6184-5328-1937-3823/NAMA/R1M/900/33,7.(Awal 100000 Akhir 49500)";
+  assert.equal(parseBalasanCek(teks), null);
+  const hasil = parseBalasan(teks);
+  assert.equal(hasil.kode_produk, "PL50");
+  assert.equal(hasil.sn, "4936-6184-5328-1937-3823");
+});
+
+// Teks gagal masih perkiraan; ganti dengan balasan asli bila sudah ada
+test("balasan gagal berformat Hrg= terbaca dan tidak membocorkan harga/saldo master", () => {
+  const hasil = parseBalasan("S10.081200000000.Hrg=10500 GAGAL. Coba lagi.(Awal 100000 Akhir 100000)");
+  assert.equal(hasil.tipe, "gagal");
+  assert.equal(hasil.kode_produk, "S10");
+  assert.equal(hasil.nomor_tujuan, "081200000000");
+  assert.doesNotMatch(hasil.catatan, /10500|100000|Awal|Hrg/i);
+});
+
+test("dua pembeli bersamaan: balasan menempel ke nomornya sendiri atau tidak sama sekali", () => {
+  const berjalan = [
+    { id: "A", kode: "S10", tujuan: "081111111111" },
+    { id: "B", kode: "S10", tujuan: "081200000000" },
+  ];
+  const cocok = (h) =>
+    berjalan.filter((t) => (!h.kode_produk || t.kode === h.kode_produk) && (!h.nomor_tujuan || t.tujuan === h.nomor_tujuan));
+  const sasaran = (teks) => {
+    const h = parseBalasan(teks);
+    return pilihSasaran(h, cocok(h))?.id ?? null;
+  };
+
+  assert.equal(sasaran(SUKSES_ASLI), "B");
+  assert.equal(sasaran("RFM<PJI1> SN: 0432123456 H=10128 S=6848389"), null);
+  assert.equal(sasaran("Maaf kode PIN Anda salah. Mohon periksa"), null);
+});
+
+test("tanpa nomor tujuan: gagal hanya bila satu yang berjalan, sukses tidak pernah", () => {
+  const gagal = parseBalasan("Maaf kode PIN Anda salah. Mohon periksa");
+  assert.equal(pilihSasaran(gagal, ["A"]), "A");
+  assert.equal(pilihSasaran(parseBalasan("RFM<PJI1> SN: 0432123456"), ["A"]), null);
 });

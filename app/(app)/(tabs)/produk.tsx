@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import KartuTagihan from '../../../components/KartuTagihan'
 import ProdukBaris from '../../../components/ProdukBaris'
 import Card from '../../../components/ui/Card'
 import EmptyState from '../../../components/ui/EmptyState'
@@ -14,6 +15,7 @@ import { FontSize, Radius, Spacing, Font } from '../../../constants/theme'
 import { ambilProfilSaya, hargaNormalUntukTier, hargaUntukTier } from '../../../lib/profil'
 import { ambilSemua } from '../../../lib/ambilSemua'
 import { supabase } from '../../../lib/supabase'
+import { ambilProdukTagihan, JenisTagihan, kelompokkanTagihan } from '../../../lib/tagihan'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
 
 interface ProdukRow {
@@ -35,6 +37,7 @@ export default function ProdukKategoriScreen() {
   const router = useRouter()
   const [produk, setProduk] = useState<ProdukRow[]>([])
   const [tier, setTier] = useState<string | null>(null)
+  const [jenisTagihan, setJenisTagihan] = useState<JenisTagihan[]>([])
   const [cari, setCari] = useState('')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -44,7 +47,7 @@ export default function ProdukKategoriScreen() {
     if (isRefresh) setRefreshing(true)
     setErrorMessage('')
 
-    const [hasil, profil] = await Promise.all([
+    const [hasil, profil, tagihan] = await Promise.all([
       ambilSemua((dari, sampai) =>
         supabase
           .from('produk')
@@ -57,7 +60,9 @@ export default function ProdukKategoriScreen() {
       ),
       // Tier hanya dipakai untuk harga di hasil pencarian; kegagalannya tidak boleh menutup daftar kategori
       ambilProfilSaya().catch(() => null),
+      ambilProdukTagihan().catch(() => []),
     ])
+    setJenisTagihan(kelompokkanTagihan(tagihan))
 
     if (hasil.error) {
       setErrorMessage(`Gagal memuat produk: ${hasil.error.message}`)
@@ -93,6 +98,16 @@ export default function ProdukKategoriScreen() {
       .filter((p) => `${p.nama} ${p.kode_produk}`.toLowerCase().includes(kataCari))
       .slice(0, BATAS_HASIL_CARI)
   }, [produk, kataCari])
+
+  // Tagihan juga bisa dicari lewat nama jenisnya atau kata "tagihan"
+  const hasilTagihan = useMemo(() => {
+    if (kataCari.length < MIN_HURUF_CARI) return []
+    return jenisTagihan.flatMap((j) =>
+      j.item
+        .filter((p) => `tagihan ${j.label} ${p.nama} ${p.kode_produk}`.toLowerCase().includes(kataCari))
+        .map((p) => ({ ...p, jenis: j.label })),
+    )
+  }, [jenisTagihan, kataCari])
 
   return (
     <Screen>
@@ -133,7 +148,7 @@ export default function ProdukKategoriScreen() {
               onAksi={() => muat()}
             />
           ) : hasilCari ? (
-            hasilCari.length === 0 ? (
+            hasilCari.length === 0 && hasilTagihan.length === 0 ? (
               <EmptyState
                 ikon="search-outline"
                 judul="Produk tidak ditemukan"
@@ -141,6 +156,16 @@ export default function ProdukKategoriScreen() {
               />
             ) : (
               <View style={styles.daftar}>
+                {hasilTagihan.map((p) => (
+                  <ProdukBaris
+                    key={p.kode_produk}
+                    nama={p.nama}
+                    kode={p.kode_produk}
+                    kategori={p.kategori}
+                    keterangan={`Tagihan · ${p.jenis}`}
+                    onPress={() => router.push({ pathname: '/(app)/tagihan', params: { kode: p.kode_produk } })}
+                  />
+                ))}
                 {hasilCari.map((p) => (
                   <ProdukBaris
                     key={p.kode_produk}
@@ -155,10 +180,18 @@ export default function ProdukKategoriScreen() {
                 ))}
               </View>
             )
-          ) : kategoriTersedia.length === 0 ? (
+          ) : kategoriTersedia.length === 0 && jenisTagihan.length === 0 ? (
             <EmptyState ikon="cube-outline" judul="Belum ada produk" keterangan="Produk akan tampil di sini setelah ditambahkan admin." />
           ) : (
-            <View style={styles.grid}>
+            <View style={styles.daftar}>
+              {jenisTagihan.length > 0 ? (
+                <KartuTagihan
+                  jenis={jenisTagihan}
+                  onPilih={(kategori) => router.push({ pathname: '/(app)/tagihan', params: { kategori } })}
+                  onSemua={() => router.push('/(app)/tagihan')}
+                />
+              ) : null}
+              <View style={styles.grid}>
               {kategoriTersedia.map((k) => (
                 <Pressable
                   key={k.value}
@@ -176,6 +209,7 @@ export default function ProdukKategoriScreen() {
                   )}
                 </Pressable>
               ))}
+              </View>
             </View>
           )}
         </View>

@@ -20,7 +20,7 @@ import { cariOperator } from '../../../constants/operator'
 import { IoniconName, KategoriProduk, TAMPILAN_KATEGORI } from '../../../constants/produk'
 import { FontSize, Radius, Spacing, Font } from '../../../constants/theme'
 import { formatRupiah } from '../../../lib/format'
-import { panggilFungsi } from '../../../lib/functions'
+import { panggilFungsi, PESAN_CEK_RIWAYAT } from '../../../lib/functions'
 import { ambilProfilSaya, hargaNormalUntukTier, hargaUntukTier, ProfilSaya } from '../../../lib/profil'
 import { supabase } from '../../../lib/supabase'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
@@ -35,7 +35,10 @@ interface ProdukRow {
   harga_normal_master: number | null
 }
 
-type HasilTransaksi = { tipe: 'sukses' } | { tipe: 'gagal'; pesan: string }
+type HasilTransaksi =
+  | { tipe: 'sukses' }
+  | { tipe: 'ulang'; pesan: string }
+  | { tipe: 'gagal'; pesan: string; judul?: string }
 
 // Pulsa, data, e-wallet, listrik, dll. memakai angka; game bisa memakai ID huruf+angka.
 function bersihkanTujuan(value: string, kategori: string | null): string {
@@ -151,7 +154,8 @@ export default function BeliScreen() {
     })
   }
 
-  const kirim = async () => {
+  /** `ulangi` = agen sudah mengonfirmasi membeli produk yang sama lagi (server menolaknya tanpa ini) */
+  const kirim = async (ulangi = false) => {
     if (pakaiQris) return kirimQris()
     if (!produk) return
     setKonfirmasiTampil(false)
@@ -161,14 +165,25 @@ export default function BeliScreen() {
       kode_produk: produk.kode_produk,
       nomor_tujuan: tujuan,
       pin,
+      ulangi,
     })
 
     setSubmitting(false)
+
+    // PIN dipertahankan selama menunggu jawaban "beli lagi?"
+    if (respons.kode === 'BARU_BERHASIL') {
+      setHasil({ tipe: 'ulang', pesan: respons.error ?? '' })
+      return
+    }
     setPin('')
 
     if (respons.error) {
       if (respons.kode === 'PIN_BELUM_ADA') setPunyaPin(false)
-      setHasil({ tipe: 'gagal', pesan: respons.error })
+      setHasil(
+        respons.kode === 'JARINGAN'
+          ? { tipe: 'gagal', judul: 'Cek Riwayat dulu', pesan: PESAN_CEK_RIWAYAT }
+          : { tipe: 'gagal', pesan: respons.error },
+      )
       return
     }
 
@@ -304,7 +319,7 @@ export default function BeliScreen() {
         warna="rose"
         judul="Konfirmasi pembelian"
         pesan="Pastikan nomor tujuan sudah benar."
-        aksi={{ label: pakaiQris ? 'Lanjut ke QRIS' : 'Beli Sekarang', onPress: kirim }}
+        aksi={{ label: pakaiQris ? 'Lanjut ke QRIS' : 'Beli Sekarang', onPress: () => kirim() }}
         aksiKedua={{ label: 'Batal', onPress: () => setKonfirmasiTampil(false) }}
         onTutup={() => setKonfirmasiTampil(false)}
       >
@@ -326,10 +341,22 @@ export default function BeliScreen() {
 
       <ResultSheet
         visible={hasil !== null}
-        ikon={hasil?.tipe === 'sukses' ? 'checkmark-circle-outline' : 'close-circle-outline'}
+        ikon={
+          hasil?.tipe === 'sukses'
+            ? 'checkmark-circle-outline'
+            : hasil?.tipe === 'ulang'
+              ? 'help-circle-outline'
+              : 'close-circle-outline'
+        }
         warna={hasil?.tipe === 'sukses' ? 'mint' : 'rose'}
-        judul={hasil?.tipe === 'sukses' ? 'Transaksi diproses' : 'Transaksi gagal'}
-        pesan={hasil?.tipe === 'sukses' ? 'Pantau statusnya di menu Riwayat.' : hasil?.pesan}
+        judul={
+          hasil?.tipe === 'sukses'
+            ? 'Transaksi diproses'
+            : hasil?.tipe === 'ulang'
+              ? 'Beli lagi?'
+              : hasil?.judul ?? 'Transaksi gagal'
+        }
+        pesan={!hasil ? undefined : hasil.tipe === 'sukses' ? 'Pantau statusnya di menu Riwayat.' : hasil.pesan}
         aksi={
           hasil?.tipe === 'sukses'
             ? {
@@ -339,10 +366,33 @@ export default function BeliScreen() {
                   router.replace('/(app)/(tabs)/riwayat')
                 },
               }
-            : { label: 'Mengerti', onPress: () => setHasil(null) }
+            : hasil?.tipe === 'ulang'
+              ? {
+                  label: 'Ya, Beli Lagi',
+                  onPress: () => {
+                    setHasil(null)
+                    kirim(true)
+                  },
+                }
+              : { label: 'Mengerti', onPress: () => setHasil(null) }
         }
-        aksiKedua={hasil?.tipe === 'sukses' ? { label: 'Tutup', onPress: () => setHasil(null) } : undefined}
-        onTutup={() => setHasil(null)}
+        aksiKedua={
+          hasil?.tipe === 'sukses'
+            ? { label: 'Tutup', onPress: () => setHasil(null) }
+            : hasil?.tipe === 'ulang'
+              ? {
+                  label: 'Batal',
+                  onPress: () => {
+                    setHasil(null)
+                    setPin('')
+                  },
+                }
+              : undefined
+        }
+        onTutup={() => {
+          if (hasil?.tipe === 'ulang') setPin('')
+          setHasil(null)
+        }}
       />
     </KeyboardAvoidingView>
     </Screen>
