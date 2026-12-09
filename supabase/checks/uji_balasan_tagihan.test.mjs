@@ -120,8 +120,32 @@ test("dua pembeli bersamaan: balasan menempel ke nomornya sendiri atau tidak sam
   assert.equal(sasaran("Maaf kode PIN Anda salah. Mohon periksa"), null);
 });
 
-test("tanpa nomor tujuan: gagal hanya bila satu yang berjalan, sukses tidak pernah", () => {
-  const gagal = parseBalasan("Maaf kode PIN Anda salah. Mohon periksa");
-  assert.equal(pilihSasaran(gagal, ["A"]), "A");
+test("tanpa nomor tujuan: tidak pernah dieksekusi (balasan perintah manual pemilik bisa mirip)", () => {
+  assert.equal(pilihSasaran(parseBalasan("Maaf kode PIN Anda salah. Mohon periksa"), ["A"]), null);
   assert.equal(pilihSasaran(parseBalasan("RFM<PJI1> SN: 0432123456"), ["A"]), null);
+  assert.equal(pilihSasaran(parseBalasan(SUKSES_ASLI), ["A", "B"]), "A");
+});
+
+// Balasan asli dari tangkapan layar chat WA Center (nomor disamarkan)
+test("balasan gagal asli: nomor tujuan salah", () => {
+  const hasil = parseBalasan("S50.082100000000.Hrg=50000 gagal, No tujuan salah.(Awal 52861 Akhir 102861)");
+  assert.equal(hasil.tipe, "gagal");
+  assert.equal(hasil.kode_produk, "S50");
+  assert.equal(hasil.nomor_tujuan, "082100000000");
+  assert.equal(hasil.catatan, "Nomor tujuan tidak valid atau tidak sesuai operator produk yang dipilih.");
+});
+
+test("balasan gagal asli: saldo master tidak cukup, rinciannya tidak sampai ke agen", () => {
+  const hasil = parseBalasan(
+    "TRX S100.082100000000 tdk diproses, saldo Anda tdk mencukupi. Sisa saldo Rp.761. silahkan hub agen anda,",
+  );
+  assert.equal(hasil.tipe, "gagal");
+  assert.equal(hasil.kode_produk, "S100");
+  assert.equal(hasil.nomor_tujuan, "082100000000");
+  assert.doesNotMatch(hasil.catatan, /761|saldo/i);
+});
+
+test("jawaban atas perintah manual pemilik diabaikan atau tidak dieksekusi", () => {
+  assert.equal(parseBalasan("Maaf Harga produk yg diminta tidak tersedia").tipe, "tidak_dikenal");
+  assert.equal(parseBalasan("Maaf Format belum benar: cek til 2508 mohon cek ulang").tipe, "tidak_dikenal");
 });

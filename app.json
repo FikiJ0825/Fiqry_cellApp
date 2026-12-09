@@ -25,6 +25,10 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ],
       "allowBackup": false,
       "package": "com.maf_logictech.AppPulsa",
       "runtimeVersion": {
@@ -51,6 +55,13 @@
         }
       ],
       "expo-image",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       "expo-secure-store"
     ],
     "extra": {

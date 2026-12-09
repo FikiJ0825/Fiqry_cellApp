@@ -31,6 +31,7 @@ export default function AppLayout() {
         <Stack.Screen name="pin"options={{ ...headerAgen, title: 'PIN Transaksi' }} />
         <Stack.Screen name="panduan" options={{ ...headerAgen, title: 'Panduan' }} />
         <Stack.Screen name="notifikasi" options={{ ...headerAgen, title: 'Notifikasi' }} />
+        <Stack.Screen name="hapus-akun" options={{ ...headerAgen, title: 'Hapus Akun' }} />
         <Stack.Screen name="onboarding" options={{ headerShown: false, animation: 'fade' }} />
       </Stack>
       <NotifToast />

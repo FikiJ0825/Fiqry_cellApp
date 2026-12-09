@@ -440,6 +440,35 @@ export default function ProfilScreen() {
 
           <PilihTema />
 
+          <MenuList
+            item={[
+              {
+                kunci: 'privasi',
+                ikon: 'shield-checkmark-outline',
+                warna: 'butter',
+                judul: 'Kebijakan Privasi',
+                keterangan: 'Data apa yang kami simpan',
+                onPress: () => router.push('/(app)/kebijakan-privasi'),
+              },
+              {
+                kunci: 'syarat',
+                ikon: 'document-text-outline',
+                warna: 'sky',
+                judul: 'Syarat Layanan',
+                keterangan: 'Aturan memakai AdePulsa',
+                onPress: () => router.push('/(app)/syarat-layanan'),
+              },
+              {
+                kunci: 'hapus',
+                ikon: 'trash-outline',
+                warna: 'rose',
+                judul: 'Hapus Akun',
+                keterangan: 'Hapus akun dan data pribadimu',
+                onPress: () => router.push('/(app)/hapus-akun'),
+              },
+            ]}
+          />
+
           <Button
             label="Keluar"
             icon="log-out-outline"

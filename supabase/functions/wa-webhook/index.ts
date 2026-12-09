@@ -90,15 +90,18 @@ async function gagalkanTransaksi(
   return true;
 }
 
-// Cek tagihan juga memakai PIN master, jadi balasan gagal tanpa nomor bisa saja jawaban atas cek yang menunggu
-async function adaCekMenunggu(supabase: Klien): Promise<boolean> {
-  const { count, error } = await supabase
-    .from("cek_tagihan")
-    .select("id", { count: "exact", head: true })
-    .eq("status", "menunggu")
-    .gte("dibuat_pada", sejakBatasCek());
-  if (error) throw new Error(`Gagal membaca cek tagihan: ${error.message}`);
-  return (count ?? 0) > 0;
+// Balasan tanpa identitas tidak dieksekusi, tetapi transaksi yang sedang berjalan diberi tanda supaya admin
+// tahu ada balasan yang perlu dilihat di wa_log. Status dan saldo tidak disentuh.
+async function tandaiPerluCek(supabase: Klien, kandidat: TransaksiBerjalan[], alasan: string): Promise<void> {
+  const tanda = `[${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC] ${alasan}`;
+  for (const t of kandidat) {
+    const { error } = await supabase
+      .from("transaksi")
+      .update({ pesan_balasan_mentah: tanda })
+      .eq("id", t.id)
+      .in("status", ["pending", "diproses"]);
+    if (error) console.error(`Gagal memberi tanda cek manual transaksi ${t.id}:`, error.message);
+  }
 }
 
 async function kodeProdukTagihan(supabase: Klien): Promise<string[]> {
@@ -270,10 +273,14 @@ async function tanganiGagalTagihan(supabase: Klien, hasil: HasilBalasan): Promis
 
   if (!cek && !transaksi) return balas({ pesan: "Tidak ada cek atau transaksi tagihan yang cocok" });
 
-  // Tanpa ID pelanggan di teks, jangan menebak bila yang menunggu lebih dari satu
-  if (!hasil.nomor_tujuan && (daftarCek?.length ?? 0) + daftarTrx.length > 1) {
-    console.warn("Balasan gagal tagihan tanpa ID pelanggan, dibiarkan untuk dicek admin");
-    return balas({ pesan: "Balasan tanpa ID pelanggan, lebih dari satu yang menunggu: cek manual" });
+  // Tanpa ID pelanggan di teks, hanya cek tagihan (tidak menyangkut uang) yang boleh ditutup, dan hanya bila
+  // satu-satunya yang menunggu. Transaksi tidak pernah di-refund berdasarkan balasan tanpa identitas.
+  if (!hasil.nomor_tujuan) {
+    if (daftarTrx.length > 0 || (daftarCek?.length ?? 0) !== 1) {
+      console.warn("Balasan gagal tagihan tanpa ID pelanggan, dibiarkan untuk dicek admin");
+      if (daftarTrx.length > 0) await tandaiPerluCek(supabase, daftarTrx, "Ada balasan gagal tanpa ID pelanggan, cek manual di wa_log");
+      return balas({ pesan: "Balasan tanpa ID pelanggan tidak diterapkan: cek manual" });
+    }
   }
 
   const pilihTransaksi = transaksi && (!cek || transaksi.dibuat_pada <= cek.dibuat_pada);
@@ -390,12 +397,15 @@ Deno.serve(async (req) => {
       return balas({ error: "Gagal mencari transaksi" }, 500);
     }
 
-    let transaksi = pilihSasaran(hasil, (data ?? []) as TransaksiBerjalan[]);
-    if (transaksi && !hasil.nomor_tujuan && await adaCekMenunggu(supabase)) transaksi = null;
+    const kandidat = (data ?? []) as TransaksiBerjalan[];
+    const transaksi = pilihSasaran(hasil, kandidat);
 
     if (!transaksi) {
-      // Tidak ada yang cocok, atau terlalu ambigu: pesan aslinya tersimpan di wa_log untuk dicek admin
+      // Tidak ada yang cocok, atau tanpa nomor tujuan: pesan aslinya tersimpan di wa_log untuk dicek admin
       console.warn(`Balasan ${hasil.tipe} tidak diterapkan ke transaksi mana pun`);
+      if (hasil.tipe === "gagal" && !hasil.nomor_tujuan) {
+        await tandaiPerluCek(supabase, kandidat, "Ada balasan gagal tanpa nomor tujuan, cek manual di wa_log");
+      }
       return balas({ pesan: "Tidak ada transaksi berjalan yang bisa dipastikan cocok" });
     }
 

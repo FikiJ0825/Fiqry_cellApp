@@ -56,7 +56,7 @@ export function bersihkanTeks(teks: string): string {
 
 const POLA_GANGGUAN = /gangguan|maintenance|offline|sedang tutup|stok\s+(kosong|habis)|kosong|tidak tersedia/i;
 const POLA_NOMOR_SALAH =
-  /tidak valid|invalid|salah nomor|nomor.{0,20}salah|tidak sesuai|bukan nomor|di\s?luar area|operator/i;
+  /tidak valid|invalid|salah nomor|nomor.{0,20}salah|no\.?\s*tujuan.{0,10}salah|tidak sesuai|bukan nomor|di\s?luar area|operator/i;
 
 /** Pilih catatan gagal untuk agen dari teks sisa balasan (setelah KODE.TUJUAN.STATUS) */
 function catatanGagal(sisaTeks: string): string {
@@ -164,14 +164,13 @@ export function parseBalasan(teks: string): HasilBalasan {
  * Pilih transaksi yang dijawab sebuah balasan. `kandidat` = transaksi berjalan yang cocok dengan isi balasan,
  * urut dari yang tertua.
  * - Balasan menyebut nomor tujuan: ambil yang tertua (FIFO).
- * - Balasan tanpa nomor tujuan: "berhasil" tidak pernah ditebak (SN bisa menempel ke pembeli lain);
- *   gagal/duplikat hanya diterapkan bila kandidatnya tepat satu.
+ * - Balasan tanpa nomor tujuan: tidak pernah dieksekusi (null). SN bisa menempel ke pembeli lain, dan balasan
+ *   gagal seperti "kode PIN Anda salah" juga muncul sebagai jawaban atas perintah manual pemilik di chat
+ *   WA Center yang sama, jadi mengembalikan saldo berdasarkan itu bisa salah sasaran.
  * Null = biarkan transaksinya berjalan sampai dicek admin.
  */
 export function pilihSasaran<T>(hasil: HasilBalasan, kandidat: T[]): T | null {
-  if (hasil.nomor_tujuan) return kandidat[0] ?? null;
-  if (hasil.tipe === "berhasil") return null;
-  return kandidat.length === 1 ? kandidat[0] : null;
+  return hasil.nomor_tujuan ? (kandidat[0] ?? null) : null;
 }
 
 // =====================
