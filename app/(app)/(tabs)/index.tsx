@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import BannerCarousel from '../../../components/BannerCarousel'
+import KartuTagihan from '../../../components/KartuTagihan'
 import PromoPopup from '../../../components/PromoPopup'
 import Avatar from '../../../components/ui/Avatar'
 import Button from '../../../components/ui/Button'
@@ -31,7 +32,9 @@ import { formatRupiah } from '../../../lib/format'
 import { useJumlahBelumDibaca } from '../../../lib/notifikasi'
 import { sudahOnboarding } from '../../../lib/onboarding'
 import { ambilProfilSaya, ProfilSaya } from '../../../lib/profil'
+import { ambilSemua } from '../../../lib/ambilSemua'
 import { supabase } from '../../../lib/supabase'
+import { ambilProdukTagihan, JenisTagihan, kelompokkanTagihan } from '../../../lib/tagihan'
 import { awalHariIniIso, formatWaktu, getStatusIkon, getStatusPastel } from '../../../lib/transaksi'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
 import { useTour, useTourScroll } from '../../../lib/tour/useTour'
@@ -59,12 +62,14 @@ const RINGKASAN_KOSONG: RingkasanHariIni = { total: 0, berhasil: 0, diproses: 0,
 // Grid menu 4 kolom x 2 baris; kalau kategori lebih banyak, slot terakhir menjadi "Lainnya"
 const SLOT_MENU = 8
 
-// Produk tagihan (pascabayar) punya layar sendiri, jadi tidak ikut daftar kategori prabayar
-async function ambilKategoriAktif(): Promise<{ kategori: string[]; adaTagihan: boolean }> {
-  const { data, error } = await supabase.from('produk').select('kategori, tipe').eq('aktif', true)
+// Produk tagihan (pascabayar) punya kartu sendiri, jadi tidak ikut daftar kategori prabayar
+async function ambilKategoriAktif(): Promise<string[]> {
+  const { data, error } = await ambilSemua((dari, sampai) =>
+    supabase.from('produk').select('kategori, tipe').eq('aktif', true).order('id').range(dari, sampai),
+  )
   if (error) throw new Error(error.message)
   const baris = data ?? []
-  const kategori = [
+  return [
     ...new Set(
       baris
         .filter((row) => row.tipe !== 'tagihan')
@@ -72,7 +77,6 @@ async function ambilKategoriAktif(): Promise<{ kategori: string[]; adaTagihan: b
         .filter((k): k is string => !!k),
     ),
   ]
-  return { kategori, adaTagihan: baris.some((row) => row.tipe === 'tagihan') }
 }
 
 async function ambilTransaksiTerakhir(agenId: string) {
@@ -104,7 +108,7 @@ export default function BerandaScreen() {
   const [carousel, setCarousel] = useState<BannerAktif[]>([])
   const [popup, setPopup] = useState<BannerAktif[]>([])
   const [kategoriAktif, setKategoriAktif] = useState<string[] | null>(null)
-  const [adaTagihan, setAdaTagihan] = useState(false)
+  const [jenisTagihan, setJenisTagihan] = useState<JenisTagihan[]>([])
   const [terakhir, setTerakhir] = useState<TransaksiTerakhir[]>([])
   const [namaProduk, setNamaProduk] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
@@ -149,17 +153,18 @@ export default function BerandaScreen() {
       setRingkasan(hasil)
 
       // Bagian opsional: kegagalan memuatnya tidak boleh menutup seluruh Beranda
-      const [banners, kategori, transaksi, onboardingSelesai] = await Promise.all([
+      const [banners, kategori, tagihan, transaksi, onboardingSelesai] = await Promise.all([
         ambilBannerAktif().catch(() => null),
         ambilKategoriAktif().catch(() => null),
+        ambilProdukTagihan().catch(() => []),
         ambilTransaksiTerakhir(profilSaya.id).catch(() => null),
         sudahOnboarding(profilSaya.id),
       ])
       setPerluOnboarding(!onboardingSelesai)
       setCarousel(banners ? banners.filter((b) => b.tampilan !== 'popup') : [])
       setPopup(banners ? banners.filter((b) => b.tampilan === 'popup') : [])
-      setKategoriAktif(kategori ? kategori.kategori : null)
-      setAdaTagihan(kategori ? kategori.adaTagihan : false)
+      setKategoriAktif(kategori)
+      setJenisTagihan(kelompokkanTagihan(tagihan))
       if (transaksi) {
         setTerakhir(transaksi.baris)
         setNamaProduk(transaksi.nama)
@@ -270,12 +275,8 @@ export default function BerandaScreen() {
   const kategoriTersedia = kategoriAktif
     ? KATEGORI_PRODUK.filter((k) => kategoriAktif.includes(k.value))
     : KATEGORI_PRODUK
-  // Menu Tagihan menempati satu slot di grid bila ada produk tagihan aktif
-  const slotTagihan = adaTagihan ? 1 : 0
-  const perluLainnya = kategoriTersedia.length + slotTagihan > SLOT_MENU
-  const menuKategori = perluLainnya
-    ? kategoriTersedia.slice(0, SLOT_MENU - 1 - slotTagihan)
-    : kategoriTersedia
+  const perluLainnya = kategoriTersedia.length > SLOT_MENU
+  const menuKategori = perluLainnya ? kategoriTersedia.slice(0, SLOT_MENU - 1) : kategoriTersedia
 
   return (
     <Screen>
@@ -348,11 +349,21 @@ export default function BerandaScreen() {
       <Animated.View entering={FadeInDown.duration(MOTION_UI.durasiMasuk).delay(MOTION_UI.jedaBertahap * 2)} style={styles.body}>
         {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
 
+        {jenisTagihan.length > 0 ? (
+          <TourTarget id="beranda.tagihan" radius={Radius.lg}>
+            <KartuTagihan
+              jenis={jenisTagihan}
+              onPilih={(kategori) => router.push({ pathname: '/(app)/tagihan', params: { kategori } })}
+              onSemua={() => router.push('/(app)/tagihan')}
+            />
+          </TourTarget>
+        ) : null}
+
         <View>
           <SectionHeader judul="Beli Produk" />
           <TourTarget id="beranda.produk" radius={Radius.lg}>
           <Card>
-            {kategoriTersedia.length === 0 && !adaTagihan ? (
+            {kategoriTersedia.length === 0 ? (
               <Text style={styles.kosongText}>Belum ada produk yang tersedia.</Text>
             ) : (
               <View style={styles.menuGrid}>
@@ -367,14 +378,6 @@ export default function BerandaScreen() {
                     }
                   />
                 ))}
-                {adaTagihan ? (
-                  <MenuItem
-                    label="Tagihan"
-                    ikon="receipt-outline"
-                    warna="peach"
-                    onPress={() => router.push('/(app)/tagihan')}
-                  />
-                ) : null}
                 {perluLainnya ? (
                   <MenuItem
                     label="Lainnya"

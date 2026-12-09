@@ -19,6 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { KATEGORI_PRODUK, getKategoriLabel } from '../../../../constants/produk'
 import { FontSize, Radius, Font } from '../../../../constants/theme'
 import { formatRupiah } from '../../../../lib/format'
+import { ambilSemua } from '../../../../lib/ambilSemua'
 import { supabase } from '../../../../lib/supabase'
 import { Theme, useStyles, useTheme } from '../../../../lib/theme'
 
@@ -53,11 +54,15 @@ export default function KatalogListScreen() {
     }
 
     try {
-      const { data, error } = await supabase
-        .from('produk')
-        .select('id, kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master, harga_normal_biasa, harga_normal_master, aktif')
-        .order('kategori', { ascending: true })
-        .order('nama', { ascending: true })
+      const { data, error } = await ambilSemua((dari, sampai) =>
+        supabase
+          .from('produk')
+          .select('id, kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master, harga_normal_biasa, harga_normal_master, aktif')
+          .order('kategori', { ascending: true })
+          .order('nama', { ascending: true })
+          .order('id')
+          .range(dari, sampai),
+      )
 
       if (error) {
         throw new Error(`Gagal memuat produk: ${error.message}`)

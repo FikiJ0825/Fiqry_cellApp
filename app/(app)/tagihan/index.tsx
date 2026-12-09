@@ -1,30 +1,24 @@
 import { Ionicons } from '@expo/vector-icons'
-import { useFocusEffect, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import IkonTagihan from '../../../components/IkonTagihan'
 import Button from '../../../components/ui/Button'
 import Card from '../../../components/ui/Card'
 import EmptyState from '../../../components/ui/EmptyState'
-import IconTile from '../../../components/ui/IconTile'
 import Input from '../../../components/ui/Input'
 import Loading from '../../../components/ui/Loading'
 import PinInput from '../../../components/ui/PinInput'
 import ResultSheet from '../../../components/ui/ResultSheet'
 import Screen from '../../../components/ui/Screen'
-import { getKategoriLabel, KategoriProduk, KATEGORI_PRODUK, TAMPILAN_KATEGORI } from '../../../constants/produk'
 import { Font, FontSize, Radius, Spacing } from '../../../constants/theme'
 import { formatRupiah } from '../../../lib/format'
 import { panggilFungsi } from '../../../lib/functions'
 import { ambilProfilSaya, ProfilSaya } from '../../../lib/profil'
 import { supabase } from '../../../lib/supabase'
+import { ambilProdukTagihan, kelompokkanTagihan, ProdukTagihan } from '../../../lib/tagihan'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
-
-interface ProdukTagihan {
-  kode_produk: string
-  nama: string
-  kategori: string | null
-}
 
 interface CekTagihan {
   id: string
@@ -59,6 +53,9 @@ export default function TagihanScreen() {
   const { pastel, colors } = useTheme()
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  // Diisi saat dibuka lewat pintasan: kategori = jenis tagihan, kode = satu produk
+  const params = useLocalSearchParams<{ kategori?: string; kode?: string }>()
+  const paramDipakai = useRef(false)
 
   const [daftar, setDaftar] = useState<ProdukTagihan[]>([])
   const [profil, setProfil] = useState<ProfilSaya | null>(null)
@@ -67,6 +64,7 @@ export default function TagihanScreen() {
   const [errorMessage, setErrorMessage] = useState('')
 
   const [produk, setProduk] = useState<ProdukTagihan | null>(null)
+  const [jenisId, setJenisId] = useState<string | null>(null)
   const [idPelanggan, setIdPelanggan] = useState('')
   const [tahap, setTahap] = useState<Tahap>({ nama: 'pilih' })
   const [mengirimCek, setMengirimCek] = useState(false)
@@ -79,19 +77,13 @@ export default function TagihanScreen() {
     setLoading(true)
     setErrorMessage('')
     try {
-      const [profilSaya, hasilProduk, hasilPin] = await Promise.all([
+      const [profilSaya, produkTagihan, hasilPin] = await Promise.all([
         ambilProfilSaya(),
-        supabase
-          .from('produk')
-          .select('kode_produk, nama, kategori')
-          .eq('aktif', true)
-          .eq('tipe', 'tagihan')
-          .order('nama', { ascending: true }),
+        ambilProdukTagihan(),
         supabase.rpc('punya_pin'),
       ])
-      if (hasilProduk.error) throw new Error(`Gagal memuat produk tagihan: ${hasilProduk.error.message}`)
       setProfil(profilSaya)
-      setDaftar((hasilProduk.data ?? []) as ProdukTagihan[])
+      setDaftar(produkTagihan)
       setPunyaPin(hasilPin.data === true)
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Terjadi kesalahan, silakan coba lagi')
@@ -141,12 +133,33 @@ export default function TagihanScreen() {
     }
   }, [cekIdMenunggu])
 
-  const kelompok = useMemo(() => {
-    return KATEGORI_PRODUK.map((k) => ({
-      kategori: k,
-      item: daftar.filter((p) => p.kategori === k.value),
-    })).filter((g) => g.item.length > 0)
-  }, [daftar])
+  const kelompok = useMemo(() => kelompokkanTagihan(daftar), [daftar])
+
+  const pilihProduk = useCallback((p: ProdukTagihan) => {
+    setProduk(p)
+    setIdPelanggan('')
+    setTahap({ nama: 'isi' })
+  }, [])
+
+  // Jenis dengan satu produk langsung ke isian ID pelanggan
+  const pilihJenis = useCallback(
+    (id: string) => {
+      const jenis = kelompok.find((j) => j.id === id)
+      if (!jenis) return
+      if (jenis.item.length === 1) pilihProduk(jenis.item[0])
+      else setJenisId(id)
+    },
+    [kelompok, pilihProduk],
+  )
+
+  // Pintasan dipakai sekali saja, supaya muat ulang saat fokus tidak mengembalikan pilihan lama
+  useEffect(() => {
+    if (paramDipakai.current || daftar.length === 0) return
+    paramDipakai.current = true
+    const langsung = daftar.find((p) => p.kode_produk === params.kode)
+    if (langsung) pilihProduk(langsung)
+    else if (params.kategori) pilihJenis(params.kategori)
+  }, [daftar, params.kode, params.kategori, pilihProduk, pilihJenis])
 
   const idValid = /^[A-Za-z0-9]{4,30}$/.test(idPelanggan)
 
@@ -223,7 +236,8 @@ export default function TagihanScreen() {
     )
   }
 
-  const tampilan = produk?.kategori ? TAMPILAN_KATEGORI[produk.kategori as KategoriProduk] : undefined
+  const jenisProduk = kelompok.find((j) => j.item.some((p) => p.kode_produk === produk?.kode_produk))
+  const jenisDibuka = kelompok.find((j) => j.id === jenisId)
   const cekHasil = tahap.nama === 'hasil' ? tahap.cek : null
   const total = cekHasil?.total ?? 0
   const saldoKurang = cekHasil ? profil.saldo < total : false
@@ -235,48 +249,66 @@ export default function TagihanScreen() {
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {tahap.nama === 'pilih' ? (
-            <>
-              <Text style={styles.petunjuk}>Pilih jenis tagihan yang ingin dibayar.</Text>
-              {kelompok.map((g) => (
-                <View key={g.kategori.value} style={styles.kelompok}>
-                  <Text style={styles.kelompokJudul}>{g.kategori.label}</Text>
-                  {g.item.map((p) => {
-                    const t = TAMPILAN_KATEGORI[g.kategori.value]
-                    return (
-                      <Pressable
-                        key={p.kode_produk}
-                        accessibilityRole="button"
-                        accessibilityLabel={p.nama}
-                        onPress={() => {
-                          setProduk(p)
-                          setIdPelanggan('')
-                          setTahap({ nama: 'isi' })
-                        }}
-                      >
-                        {({ pressed }) => (
-                          <Card style={[styles.baris, pressed && styles.tekan]}>
-                            <IconTile ikon={t.ikon} warna={t.warna} size={44} />
-                            <View style={styles.barisTeks}>
-                              <Text style={styles.barisNama}>{p.nama}</Text>
-                              <Text style={styles.barisKode}>{p.kode_produk}</Text>
-                            </View>
-                            <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
-                          </Card>
-                        )}
-                      </Pressable>
-                    )
-                  })}
+            jenisDibuka ? (
+              <View style={styles.kelompok}>
+                <View style={styles.kelompokKepala}>
+                  <Text style={styles.kelompokJudul}>{jenisDibuka.label}</Text>
+                  <Pressable accessibilityRole="button" onPress={() => setJenisId(null)} hitSlop={8}>
+                    <Text style={styles.ganti}>Semua jenis</Text>
+                  </Pressable>
                 </View>
-              ))}
-            </>
+                {jenisDibuka.item.map((p) => (
+                  <Pressable
+                    key={p.kode_produk}
+                    accessibilityRole="button"
+                    accessibilityLabel={p.nama}
+                    onPress={() => pilihProduk(p)}
+                  >
+                    {({ pressed }) => (
+                      <Card style={[styles.baris, pressed && styles.tekan]}>
+                        <IkonTagihan jenis={jenisDibuka} />
+                        <View style={styles.barisTeks}>
+                          <Text style={styles.barisNama}>{p.nama}</Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+                      </Card>
+                    )}
+                  </Pressable>
+                ))}
+              </View>
+            ) : (
+              <>
+                <Text style={styles.petunjuk}>Pilih jenis tagihan yang ingin dibayar.</Text>
+                <View style={styles.grid}>
+                  {kelompok.map((j) => (
+                    <Pressable
+                      key={j.id}
+                      style={styles.kotakWrap}
+                      accessibilityRole="button"
+                      accessibilityLabel={j.label}
+                      onPress={() => pilihJenis(j.id)}
+                    >
+                      {({ pressed }) => (
+                        <Card style={[styles.kotak, pressed && styles.tekan]}>
+                          <IkonTagihan jenis={j} size={48} />
+                          <Text style={styles.kotakLabel} numberOfLines={2}>
+                            {j.label}
+                          </Text>
+                        </Card>
+                      )}
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            )
           ) : produk ? (
             <>
               <Card style={styles.ringkasan}>
                 <View style={styles.produkBaris}>
-                  <IconTile ikon={tampilan?.ikon ?? 'receipt-outline'} warna={tampilan?.warna ?? 'peach'} size={52} />
+                  {jenisProduk ? <IkonTagihan jenis={jenisProduk} size={52} /> : null}
                   <View style={styles.barisTeks}>
                     <Text style={styles.produkNama}>{produk.nama}</Text>
-                    <Text style={styles.barisKode}>{getKategoriLabel(produk.kategori)}</Text>
+                    <Text style={styles.barisKode}>{jenisProduk?.label}</Text>
                   </View>
                   {tahap.nama !== 'menunggu' ? (
                     <Pressable
@@ -284,6 +316,7 @@ export default function TagihanScreen() {
                       accessibilityLabel="Ganti jenis tagihan"
                       onPress={() => {
                         setTahap({ nama: 'pilih' })
+                        setJenisId(null)
                         setPin('')
                       }}
                     >
@@ -444,10 +477,15 @@ const buatStyles = (t: Theme) => StyleSheet.create({
   petunjuk: { fontFamily: Font.regular, fontSize: FontSize.sm, color: t.colors.textSecondary },
   kelompok: { gap: Spacing.sm },
   kelompokJudul: { fontFamily: Font.semibold, fontSize: FontSize.md, color: t.colors.textPrimary },
+  kelompokKepala: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   baris: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   tekan: { opacity: 0.75 },
   barisTeks: { flex: 1 },
   barisNama: { fontFamily: Font.semibold, fontSize: FontSize.md, color: t.colors.textPrimary },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md },
+  kotakWrap: { width: '30.5%' },
+  kotak: { alignItems: 'center', gap: Spacing.sm, paddingHorizontal: Spacing.xs },
+  kotakLabel: { fontFamily: Font.semibold, fontSize: FontSize.sm, color: t.colors.textPrimary, textAlign: 'center' },
   barisKode: { fontFamily: Font.regular, fontSize: FontSize.xs, color: t.colors.textSecondary, marginTop: 2 },
   ringkasan: { gap: Spacing.sm },
   produkBaris: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },

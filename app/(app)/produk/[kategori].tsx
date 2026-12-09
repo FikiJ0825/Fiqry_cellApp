@@ -11,6 +11,7 @@ import { kelompokkanPerOperator, OPERATOR_LAINNYA } from '../../../constants/ope
 import { getKategoriLabel } from '../../../constants/produk'
 import { Radius, Spacing } from '../../../constants/theme'
 import { ambilProfilSaya, hargaNormalUntukTier, hargaUntukTier } from '../../../lib/profil'
+import { ambilSemua } from '../../../lib/ambilSemua'
 import { supabase } from '../../../lib/supabase'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
 import { useJarakBawah } from '../../../lib/useJarakBawah'
@@ -48,13 +49,17 @@ export default function ProdukPerKategoriScreen() {
       try {
         const [profil, hasil] = await Promise.all([
           ambilProfilSaya(),
-          supabase
-            .from('produk')
-            .select('kode_produk, nama, harga_jual_biasa, harga_jual_master, harga_normal_biasa, harga_normal_master')
-            .eq('aktif', true)
-            .eq('tipe', 'prabayar')
-            .eq('kategori', kategori)
-            .order('nama', { ascending: true }),
+          ambilSemua((dari, sampai) =>
+            supabase
+              .from('produk')
+              .select('kode_produk, nama, harga_jual_biasa, harga_jual_master, harga_normal_biasa, harga_normal_master')
+              .eq('aktif', true)
+              .eq('tipe', 'prabayar')
+              .eq('kategori', kategori)
+              .order('nama', { ascending: true })
+              .order('id')
+              .range(dari, sampai),
+          ),
         ])
 
         if (hasil.error) throw new Error(`Gagal memuat produk: ${hasil.error.message}`)

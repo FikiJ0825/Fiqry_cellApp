@@ -20,6 +20,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import DatePickerSheet from '../../../../components/ui/DatePickerSheet'
 import { FontSize, Radius, Font } from '../../../../constants/theme'
+import { ambilSemua } from '../../../../lib/ambilSemua'
 import { supabase } from '../../../../lib/supabase'
 import {
   BannerTampilan,
@@ -305,7 +306,9 @@ export default function BannerFormScreen() {
   const loadKategori = useCallback(async () => {
     setLoadingKategori(true)
     try {
-      const { data, error } = await supabase.from('produk').select('kategori')
+      const { data, error } = await ambilSemua((dari, sampai) =>
+        supabase.from('produk').select('kategori').order('id').range(dari, sampai),
+      )
       if (error) {
         throw new Error(`Gagal memuat kategori: ${error.message}`)
       }

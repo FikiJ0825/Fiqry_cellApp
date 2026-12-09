@@ -12,6 +12,7 @@ import Skeleton from '../../../components/ui/Skeleton'
 import { KATEGORI_PRODUK, TAMPILAN_KATEGORI } from '../../../constants/produk'
 import { FontSize, Radius, Spacing, Font } from '../../../constants/theme'
 import { ambilProfilSaya, hargaNormalUntukTier, hargaUntukTier } from '../../../lib/profil'
+import { ambilSemua } from '../../../lib/ambilSemua'
 import { supabase } from '../../../lib/supabase'
 import { Theme, useStyles, useTheme } from '../../../lib/theme'
 
@@ -44,12 +45,16 @@ export default function ProdukKategoriScreen() {
     setErrorMessage('')
 
     const [hasil, profil] = await Promise.all([
-      supabase
-        .from('produk')
-        .select('kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master, harga_normal_biasa, harga_normal_master')
-        .eq('aktif', true)
-        .eq('tipe', 'prabayar')
-        .order('nama', { ascending: true }),
+      ambilSemua((dari, sampai) =>
+        supabase
+          .from('produk')
+          .select('kode_produk, nama, kategori, harga_jual_biasa, harga_jual_master, harga_normal_biasa, harga_normal_master')
+          .eq('aktif', true)
+          .eq('tipe', 'prabayar')
+          .order('nama', { ascending: true })
+          .order('id')
+          .range(dari, sampai),
+      ),
       // Tier hanya dipakai untuk harga di hasil pencarian; kegagalannya tidak boleh menutup daftar kategori
       ambilProfilSaya().catch(() => null),
     ])

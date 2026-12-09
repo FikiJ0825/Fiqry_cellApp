@@ -18,6 +18,11 @@ export const TUR_BERANDA: LangkahTour[] = [
     deskripsi: 'Isi saldo kapan saja, termasuk lewat QRIS, supaya siap dipakai membeli produk.',
   },
   {
+    id: 'beranda.tagihan',
+    judul: 'Bayar Tagihan',
+    deskripsi: 'Bayar tagihan bulanan seperti listrik dan BPJS. Jumlahnya dicek dulu sebelum kamu membayar.',
+  },
+  {
     id: 'beranda.produk',
     judul: 'Beli Produk',
     deskripsi: 'Pilih kategori seperti pulsa, paket data, atau token listrik, lalu masukkan nomor tujuan.',

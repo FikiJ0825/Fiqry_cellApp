@@ -12,6 +12,7 @@ import Skeleton from '../../../components/ui/Skeleton'
 import StatusPill from '../../../components/ui/StatusPill'
 import { FontSize, Radius, Spacing, Font } from '../../../constants/theme'
 import { formatRupiah } from '../../../lib/format'
+import { ambilSemua } from '../../../lib/ambilSemua'
 import { supabase } from '../../../lib/supabase'
 import {
   formatWaktu,
@@ -63,7 +64,9 @@ export default function RiwayatScreen() {
           .eq('agen_id', user.id)
           .order('dibuat_pada', { ascending: false })
           .limit(BATAS_RIWAYAT),
-        supabase.from('produk').select('kode_produk, nama'),
+        ambilSemua((dari, sampai) =>
+          supabase.from('produk').select('kode_produk, nama').order('id').range(dari, sampai),
+        ),
       ])
 
       if (hasilTransaksi.error) throw new Error(`Gagal memuat riwayat: ${hasilTransaksi.error.message}`)
