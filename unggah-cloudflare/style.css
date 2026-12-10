@@ -1,0 +1,101 @@
+:root {
+  --primary: #e04b57;
+  --primary-dark: #b3202e;
+  --primary-light: #ffe3e5;
+  --bg: #fff7f7;
+  --surface: #ffffff;
+  --border: #f3dddf;
+  --text: #2b1e20;
+  --text-soft: #7a6a6c;
+}
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  font-family: 'Poppins', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  line-height: 1.65;
+}
+
+a { color: var(--primary-dark); }
+
+.wrap { width: 100%; max-width: 960px; margin: 0 auto; padding: 0 16px; }
+
+/* Header */
+header.site {
+  position: sticky; top: 0; z-index: 10;
+  background: rgba(255, 247, 247, 0.92);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--border);
+}
+header.site .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
+.logo { font-weight: 700; font-size: 1.35rem; text-decoration: none; color: var(--text); }
+.logo span { color: var(--primary-dark); }
+nav.site { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.9rem; }
+nav.site a { text-decoration: none; color: var(--text-soft); font-weight: 500; }
+nav.site a:hover { color: var(--primary-dark); }
+
+/* Tombol */
+.btn {
+  display: inline-block; padding: 12px 22px; border-radius: 14px;
+  background: var(--primary-dark); color: #fff; text-decoration: none;
+  font-weight: 600; font-size: 0.95rem; border: 2px solid var(--primary-dark);
+}
+.btn:hover { background: var(--primary); border-color: var(--primary); }
+.btn.alt { background: transparent; color: var(--primary-dark); }
+.btn.alt:hover { background: var(--primary-light); }
+.aksi { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
+
+/* Hero */
+.hero { padding: 48px 0 40px; background: linear-gradient(180deg, var(--primary-light), var(--bg)); }
+.hero h1 { margin: 0 0 10px; font-size: clamp(1.7rem, 5vw, 2.4rem); line-height: 1.25; }
+.hero p { margin: 0; max-width: 620px; color: var(--text-soft); }
+
+/* Bagian */
+section.blok { padding: 40px 0 8px; }
+section.blok h2 { margin: 0 0 6px; font-size: 1.4rem; }
+section.blok .sub { margin: 0 0 18px; color: var(--text-soft); font-size: 0.95rem; }
+
+.kartu { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 18px; }
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.kartu h3 { margin: 0 0 6px; font-size: 1.05rem; }
+.kartu p { margin: 0; color: var(--text-soft); font-size: 0.93rem; }
+
+/* Tabel produk */
+.tabel-kotak { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
+th, td { padding: 11px 16px; text-align: left; }
+thead th { background: var(--primary-light); color: var(--primary-dark); font-weight: 600; white-space: nowrap; }
+tbody tr + tr td { border-top: 1px solid var(--border); }
+td.harga, th.harga { text-align: right; white-space: nowrap; font-weight: 600; }
+td.kode { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-weight: 600; color: var(--primary-dark); }
+.catatan { margin: 10px 2px 0; font-size: 0.85rem; color: var(--text-soft); }
+
+ol.langkah { margin: 0; padding-left: 20px; }
+ol.langkah li { margin: 6px 0; }
+
+dl.kontak { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; }
+dl.kontak dt { font-weight: 600; }
+dl.kontak dd { margin: 0; color: var(--text-soft); }
+
+/* Halaman teks (privasi, syarat) */
+main.teks { padding: 36px 0 20px; }
+main.teks h1 { margin: 0 0 4px; font-size: 1.7rem; }
+main.teks h2 { margin: 28px 0 6px; font-size: 1.15rem; }
+main.teks p, main.teks li { color: var(--text); font-size: 0.97rem; }
+main.teks .tgl { color: var(--text-soft); font-size: 0.88rem; margin: 0 0 18px; }
+
+/* Footer */
+footer.site { margin-top: 48px; padding: 24px 0 32px; border-top: 1px solid var(--border); font-size: 0.88rem; color: var(--text-soft); }
+footer.site .wrap { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; }
+footer.site a { color: var(--text-soft); }
+
+@media (max-width: 520px) {
+  nav.site { gap: 12px; font-size: 0.82rem; }
+  dl.kontak { grid-template-columns: 1fr; gap: 2px; }
+  dl.kontak dd { margin-bottom: 10px; }
+}

@@ -13,8 +13,8 @@ Formulir Play Console sering berubah: cocokkan nama opsi dengan yang tampil, dan
 | Kategori | Keuangan (alternatif: Bisnis). Kategori Keuangan memicu formulir fitur keuangan di bawah |
 | Usia target | 18+ (bukan untuk anak-anak) |
 | Iklan | Tidak ada |
-| URL Kebijakan Privasi | `<alamat situs>/kebijakan-privasi.html` (halaman dari `halaman-web/`) |
-| URL hapus akun | `<alamat situs>/hapus-akun.html` |
+| URL Kebijakan Privasi | https://adepulsa.gorfiqrysport.my.id/kebijakan-privasi (diunggah ke Cloudflare Pages, proyek `adepulsa`) |
+| URL hapus akun | https://adepulsa.gorfiqrysport.my.id/hapus-akun |
 
 ## 2. Deskripsi toko
 **Deskripsi singkat (maks. 80 karakter):**
